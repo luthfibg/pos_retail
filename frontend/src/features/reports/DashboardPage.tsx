@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { formatDate } from '@/lib/format';
 import { Field, inputCls } from '@/components/ui/Field';
 import { validateDashboardFilters } from './dashboardFilters';
 import { DashboardMenuSummaries } from './DashboardMenuSummaries';
+import { currentMonthDateRange } from './financialPeriod';
 
 function todayWib(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -15,8 +15,10 @@ function todayWib(): string {
 
 export function DashboardPage() {
   const today = todayWib();
-  const [filters, setFilters] = useState({ dateFrom: today, dateTo: today });
-  const [applied, setApplied] = useState({ dateFrom: today, dateTo: today });
+  const monthRange = currentMonthDateRange(today);
+  const initialDates = { dateFrom: monthRange.date_from, dateTo: monthRange.date_to };
+  const [filters, setFilters] = useState(initialDates);
+  const [applied, setApplied] = useState(initialDates);
   const [filterError, setFilterError] = useState<string | null>(null);
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
