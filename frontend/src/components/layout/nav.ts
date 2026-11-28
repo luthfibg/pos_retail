@@ -7,6 +7,7 @@ export interface NavItem {
   label: string;
   permission?: string | string[];
   roles?: string[];
+  hiddenRoles?: string[];
   cashierOnly?: boolean;
 }
 
@@ -94,7 +95,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Pengaturan',
     // Satu layar untuk semua pengaturan; bagiannya tampil sesuai izin (lihat features/settings/settingsSections.ts).
     items: [
-      { to: '/settings', label: 'Pengaturan', permission: SETTINGS_PERMISSIONS },
+      { to: '/settings', label: 'Pengaturan', permission: SETTINGS_PERMISSIONS, hiddenRoles: ['Admin'] },
       { to: '/cashier-settings', label: 'Pengaturan', roles: ['Kasir'] },
     ],
   },
@@ -116,6 +117,7 @@ export function getVisibleNavGroups(
 ): NavGroup[] {
   return NAV_GROUPS.flatMap((group) => {
     const items = group.items.filter((item) => {
+      if (item.hiddenRoles?.some((role) => roles.includes(role))) return false;
       if (item.to === '/inventory/opening' && !inventoryMenus.show_opening_balance) return false;
       if (item.to === '/inventory/transfers' && !inventoryMenus.show_stock_transfer) return false;
       if (item.cashierOnly && (isAdmin || !roles.includes('Kasir'))) return false;

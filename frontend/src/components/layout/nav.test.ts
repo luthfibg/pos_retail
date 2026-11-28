@@ -47,6 +47,13 @@ describe('sidebar navigation', () => {
     expect(groups.flatMap((group) => group.items.map((item) => item.to))).toEqual(['/settings']);
   });
 
+  it('hides store settings from Admin even when Admin has settings permissions', () => {
+    const groups = getVisibleNavGroups(() => true, true, undefined, ['Admin']);
+    const paths = groups.flatMap((group) => group.items.map((item) => item.to));
+
+    expect(paths).not.toContain('/settings');
+  });
+
   it('keeps only groups with at least one permitted menu', () => {
     const groups = getVisibleNavGroups((permission) => permission === 'settings.manage', true);
 
