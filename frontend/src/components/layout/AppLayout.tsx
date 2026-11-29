@@ -8,6 +8,7 @@ import { ExpiryAlertSnackbar } from '@/features/inventory/ExpiryAlertSnackbar';
 import { ChangePasswordDialog } from '@/features/users/ChangePasswordDialog';
 import { settingsApi } from '@/lib/api/endpoints';
 import { getVisibleNavGroups } from './nav';
+import { NavIcon } from './NavIcon';
 
 export function AppLayout() {
   const { me, can, logout } = useAuth();
@@ -68,10 +69,11 @@ export function AppLayout() {
                   key={group.label}
                   to={single.to}
                   className={({ isActive }) =>
-                    `mb-1 block rounded-md px-3 py-2 text-xs font-semibold uppercase leading-tight tracking-wide ${isActive ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`
+                    `mb-1 flex items-center gap-2 rounded-md px-3 py-2 text-xs font-semibold uppercase leading-tight tracking-wide ${isActive ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`
                   }
                 >
-                  {single.label}
+                  <NavIcon label={group.label} />
+                  <span>{single.label}</span>
                 </NavLink>
               );
             }
@@ -84,7 +86,10 @@ export function AppLayout() {
                   onClick={() => setExpandedGroup(isExpanded ? '' : group.label)}
                   className="flex w-full items-center justify-between rounded-md bg-slate-100 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-700 hover:bg-slate-200"
                 >
-                  <span>{group.label}</span>
+                  <span className="flex items-center gap-2">
+                    <NavIcon label={group.label} />
+                    <span>{group.label}</span>
+                  </span>
                   <span aria-hidden="true">{isExpanded ? '-' : '+'}</span>
                 </button>
                 {isExpanded && (

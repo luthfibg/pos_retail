@@ -5,6 +5,7 @@ import { ApiError } from '@/lib/api/client';
 import type { Supplier } from '@/lib/api/types';
 import { Modal } from '@/components/ui/Modal';
 import { Field, inputCls } from '@/components/ui/Field';
+import { PhoneInput } from '@/components/ui/PhoneInput';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import {
   buildSupplierCreate, buildSupplierUpdate, emptySupplier, validateSupplier, valuesFromSupplier,
@@ -93,7 +94,7 @@ export function SupplierFormDialog({ supplier, onClose }: Props) {
               <input className={inputCls} value={values.contactName} onChange={(e) => set('contactName', e.target.value)} />
             </Field>
             <Field label="Telepon" error={err('phone')}>
-              <input className={inputCls} inputMode="tel" value={values.phone} onChange={(e) => set('phone', e.target.value)} />
+              <PhoneInput value={values.phone} onChange={(value) => set('phone', value)} />
             </Field>
           </div>
 

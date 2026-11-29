@@ -29,3 +29,4 @@ Backend harus jalan (`php artisan serve`). Login memakai akun hasil `php artisan
 6. Tambah endpoint baru: tipe di `types.ts` → fungsi di `endpoints.ts` → hook/layar di `features/`.
 7. Status stok memakai `stock_status` dari backend; jangan hitung ulang di klien.
 8. Kebutuhan yang belum dipenuhi kontrak API ditulis di `docs/FRONTEND_REQUESTS.md` untuk agent backend; jangan menghitung ulang aturan bisnis (harga, diskon, PPN) di klien sebagai gantinya. `src/lib/money.ts` (bilangan bulat, tanpa float) hanya untuk tampilan dan validasi.
+9. Ikon memakai **Hugeicons gratis** (`@hugeicons/react` + `@hugeicons/core-free-icons`, gaya Stroke Rounded). Jangan pakai paket lama `hugeicons-react`. Sidebar: satu ikon per grup, dipetakan di `components/layout/navIcons.ts`; menu di dalam dropdown tanpa ikon. Teks label tetap ada, ikon dekoratif (`aria-hidden`). Nama ikon dicek dengan `node scripts/check-nav-icons.mjs`.
