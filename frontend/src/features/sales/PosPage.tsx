@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/lib/api/client';
@@ -34,8 +35,10 @@ export function PosPage() {
   const { can } = useAuth();
   const searchRef = useRef<HTMLInputElement>(null);
   const tenderedRef = useRef<HTMLInputElement>(null);
+  const newTransactionRef = useRef<HTMLButtonElement>(null);
   const qtyInputRefs = useRef(new Map<number, HTMLInputElement>());
-  const printedSaleIdRef = useRef<number | null>(null);
+  const restoreFullscreenRef = useRef(false);
+  const printingRef = useRef(false);
 
   const [lines, setLines] = useState<CartLine[]>([]);
   const [lastAddedLineKey, setLastAddedLineKey] = useState<number | null>(null);
@@ -54,7 +57,7 @@ export function PosPage() {
   const [pending, setPending] = useState<SaleInput | null>(null);
   const [done, setDone] = useState<{ sale: Sale; replayed: boolean; previewTotal: string | null } | null>(null);
   const [showPrintPrompt, setShowPrintPrompt] = useState(false);
-  const [printRequestSaleId, setPrintRequestSaleId] = useState<number | null>(null);
+  const [isPrintingReceipt, setIsPrintingReceipt] = useState(false);
   const [thermalPaperSize] = useState<ThermalPaperSize>(() => loadReceiptPaperSize());
   const [printError, setPrintError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -214,17 +217,29 @@ export function PosPage() {
     if (lastAdded) removeCartLine(lastAdded.key);
   }
 
-  function reset() {
+  const reset = useCallback(() => {
+    if (restoreFullscreenRef.current && document.fullscreenElement !== document.documentElement) {
+      const root = document.documentElement;
+      if (typeof root.requestFullscreen === 'function') {
+        void root.requestFullscreen().catch((error: unknown) => {
+          const detail = error instanceof Error ? ` ${error.message}` : '';
+          setFullscreenError(`Tidak dapat mengaktifkan kembali mode layar penuh.${detail}`);
+        });
+      } else {
+        setFullscreenError('Browser ini tidak mendukung mode layar penuh.');
+      }
+    }
     setDone(null);
     setErrors(NO_ERRORS);
     setTimeout(() => searchRef.current?.focus(), 0);
-  }
+  }, []);
 
   async function toggleFullscreen() {
     setFullscreenError(null);
     try {
       if (document.fullscreenElement === document.documentElement) {
         await document.exitFullscreen();
+        restoreFullscreenRef.current = false;
       } else {
         const root = document.documentElement;
         if (typeof root.requestFullscreen !== 'function') {
@@ -232,6 +247,7 @@ export function PosPage() {
           return;
         }
         await root.requestFullscreen();
+        restoreFullscreenRef.current = true;
       }
     } catch (error) {
       const detail = error instanceof Error ? ` ${error.message}` : '';
@@ -240,40 +256,61 @@ export function PosPage() {
   }
 
   useEffect(() => {
-    const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === document.documentElement);
+    const syncFullscreen = () => {
+      const active = document.fullscreenElement === document.documentElement;
+      setIsFullscreen(active);
+      if (!printingRef.current) restoreFullscreenRef.current = active;
+    };
     document.addEventListener('fullscreenchange', syncFullscreen);
     syncFullscreen();
     return () => document.removeEventListener('fullscreenchange', syncFullscreen);
   }, []);
 
   useEffect(() => {
-    if (!done || printRequestSaleId !== done.sale.id || printedSaleIdRef.current === done.sale.id) return;
-    printedSaleIdRef.current = done.sale.id;
-    const clearPrintRequest = () => setPrintRequestSaleId(null);
-    window.addEventListener('afterprint', clearPrintRequest, { once: true });
-    const timer = window.setTimeout(() => {
-      try {
-        window.print();
-      } catch (error) {
-        window.removeEventListener('afterprint', clearPrintRequest);
-        setPrintRequestSaleId(null);
-        setPrintError(error instanceof Error ? `Gagal membuka cetak struk: ${error.message}` : 'Gagal membuka cetak struk.');
-      }
-    }, 80);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('afterprint', clearPrintRequest);
+    if (!done || showPrintPrompt || isPrintingReceipt) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key !== 'Enter'
+        || event.ctrlKey
+        || event.altKey
+        || event.metaKey
+        || event.shiftKey
+      ) return;
+      if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea, [contenteditable="true"]')) return;
+      event.preventDefault();
+      reset();
     };
-  }, [done, printRequestSaleId]);
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [done, isPrintingReceipt, reset, showPrintPrompt]);
 
   function skipReceiptPrint() {
     setShowPrintPrompt(false);
+    requestAnimationFrame(() => newTransactionRef.current?.focus());
   }
 
   function printReceipt() {
-    if (!done) return;
-    setShowPrintPrompt(false);
-    setPrintRequestSaleId(done.sale.id);
+    if (!done || printingRef.current) return;
+    if (document.fullscreenElement === document.documentElement) restoreFullscreenRef.current = true;
+    setPrintError(null);
+    printingRef.current = true;
+    const finishPrinting = () => {
+      printingRef.current = false;
+      setIsPrintingReceipt(false);
+      requestAnimationFrame(() => newTransactionRef.current?.focus());
+    };
+    window.addEventListener('afterprint', finishPrinting, { once: true });
+    try {
+      flushSync(() => {
+        setShowPrintPrompt(false);
+        setIsPrintingReceipt(true);
+      });
+      window.print();
+    } catch (error) {
+      window.removeEventListener('afterprint', finishPrinting);
+      finishPrinting();
+      setPrintError(error instanceof Error ? `Gagal membuka cetak struk: ${error.message}` : 'Gagal membuka cetak struk.');
+    }
   }
 
   const fullscreenControl = (
@@ -348,10 +385,11 @@ export function PosPage() {
           )}
           <div className="flex flex-wrap items-end gap-2">
             {fullscreenControl}
-            <button type="button" onClick={() => window.print()} className="h-10 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50">Cetak ulang</button>
+            <button type="button" disabled={isPrintingReceipt} onClick={printReceipt} className="h-10 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50 disabled:opacity-60">Cetak ulang</button>
             <button
               type="button"
               autoFocus
+              ref={newTransactionRef}
               onClick={reset}
               aria-keyshortcuts="Enter"
               className="h-10 rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white"
