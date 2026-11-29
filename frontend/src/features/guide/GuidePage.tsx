@@ -168,7 +168,11 @@ function Block({ block }: { block: GuideBlock }) {
                 {block.rows.map((row) => (
                   <tr key={row.join('|')}>
                     {row.map((cell, index) => (
-                      <td key={index} className={`px-3 py-2 align-top ${index === 0 ? 'font-medium text-slate-900' : 'text-slate-700'}`}>{cell}</td>
+                      <td key={index} className={`px-3 py-2 align-top ${index === 0 ? 'font-medium text-slate-900' : 'text-slate-700'}`}>
+                        {block.keys && index === 0
+                          ? <kbd className="whitespace-nowrap rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 font-mono text-xs">{cell}</kbd>
+                          : cell}
+                      </td>
                     ))}
                   </tr>
                 ))}

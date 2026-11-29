@@ -7,13 +7,16 @@
  *
  * Menambah role baru: tambahkan entri di `GUIDES`; menu Panduan dan rute `/guide` otomatis mengikuti.
  */
+import { KASIR_SECTIONS } from './guideKasir';
+
 export type GuideGroupId =
   | 'mulai' | 'pembelian' | 'inventory' | 'penjualan' | 'keuangan' | 'master' | 'pengaturan' | 'referensi';
 
 export type GuideBlock =
   | { kind: 'steps'; title?: string; items: string[] }
   | { kind: 'list'; title?: string; items: string[] }
-  | { kind: 'table'; title?: string; head: string[]; rows: string[][] }
+  /** `keys`: kolom pertama ditampilkan sebagai tombol keyboard (untuk tabel hotkey). */
+  | { kind: 'table'; title?: string; head: string[]; rows: string[][]; keys?: boolean }
   | { kind: 'note'; tone: 'info' | 'warn'; text: string };
 
 export interface GuideSection {
@@ -116,7 +119,8 @@ const ADMIN_SECTIONS: GuideSection[] = [
       {
         kind: 'steps',
         items: [
-          'Isi Tanggal awal dan Tanggal akhir.',
+          'Bawaan filter: tanggal 1 sampai akhir bulan berjalan.',
+          'Ubah Tanggal awal dan Tanggal akhir bila perlu.',
           'Klik Terapkan.',
           'Baca kartu ringkasan; klik kartu untuk membuka menunya.',
         ],
@@ -494,7 +498,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
       {
         kind: 'steps', title: 'Terima setoran',
         items: [
-          'Antrean setoran: filter Menunggu penerimaan.',
+          'Antrean setoran: filter Menunggu penerimaan (bawaan).',
           'Klik setoran untuk Detail setoran.',
           'Hitung uang fisik, isi Jumlah diterima (Rp).',
           'Isi Catatan penerimaan / selisih (wajib bila jumlah berbeda).',
@@ -504,27 +508,25 @@ const ADMIN_SECTIONS: GuideSection[] = [
       {
         kind: 'steps', title: 'Koreksi selisih',
         items: [
-          'Filter Menunggu koreksi selisih.',
-          'Buka detail, isi Alasan koreksi (wajib).',
-          'Klik Periksa koreksi, lalu konfirmasi.',
+          'Filter Sudah diterima, buka setoran yang menampilkan Selisih.',
+          'Isi Alasan koreksi (wajib).',
+          'Klik Periksa koreksi, lalu Konfirmasi koreksi.',
         ],
       },
       {
         kind: 'list', title: 'Aturan',
         items: [
           'Penerimaan: Kas Kecil dikurangi sebesar setoran, Kas Besar ditambah sebesar jumlah diterima.',
-          'Koreksi hanya menutup status selisih. Saldo tidak berubah.',
+          'Koreksi hanya menutup selisih. Saldo tidak berubah.',
+          'Setoran berselisih atau sudah dikoreksi tetap tampil di Sudah diterima; riwayatnya ada di detail.',
           'Saldo Kas Kecil dan Kas Besar tampil di atas halaman.',
         ],
       },
       {
         kind: 'table', title: 'Status', head: ['Status', 'Arti'],
         rows: [
-          ['Draft — belum diserahkan', 'Kasir belum menyerahkan'],
-          ['Diserahkan — menunggu Finance', 'Menunggu penerimaan'],
-          ['Diterima Finance', 'Selesai'],
-          ['Ada selisih — menunggu koreksi', 'Jumlah diterima berbeda'],
-          ['Selisih dikoreksi', 'Selisih ditutup dengan alasan'],
+          ['Menunggu penerimaan', 'Setoran sudah diserahkan kasir, belum dicatat'],
+          ['Sudah diterima', 'Termasuk setoran berselisih atau yang sudah dikoreksi'],
         ],
       },
     ],
@@ -1052,6 +1054,12 @@ export const GUIDES: Record<string, RoleGuide> = {
     title: 'Panduan Admin',
     scope: 'Pembagian tugas toko sederhana',
     sections: ADMIN_SECTIONS,
+  },
+  Kasir: {
+    role: 'Kasir',
+    title: 'Panduan Kasir',
+    scope: 'Melayani pelanggan dan menjalankan kegiatan kasir',
+    sections: KASIR_SECTIONS,
   },
 };
 

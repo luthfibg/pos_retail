@@ -87,7 +87,11 @@ describe('sidebar navigation', () => {
 
     const cashierPaths = getVisibleNavGroups(() => true, false, undefined, ['Kasir'])
       .flatMap((group) => group.items.map((item) => item.to));
-    expect(cashierPaths).not.toContain('/guide');
+    expect(cashierPaths).toContain('/guide');
+
+    const financePaths = getVisibleNavGroups(() => true, true, undefined, ['Finance'])
+      .flatMap((group) => group.items.map((item) => item.to));
+    expect(financePaths).not.toContain('/guide');
   });
 
   it('shift dibuka sebelum kasir dipakai dan penerimaan serta retur berada di grup Inventory', () => {

@@ -45,7 +45,7 @@ function menuFor(role: string): string[] {
 describe('menu per role (model standar retail)', () => {
   it('Kasir melihat menu operasional toko', () => {
     expect(menuFor('Kasir')).toEqual([
-      '/cashier-settings', '/customers', '/dashboard', '/goods-receipts', '/inventory/movements',
+      '/cashier-settings', '/customers', '/dashboard', '/goods-receipts', '/guide', '/inventory/movements',
       '/pos', '/products', '/purchase-requisitions', '/sales', '/shift', '/supplier-returns',
     ]);
   });
@@ -108,6 +108,7 @@ describe('urutan sidebar mengikuti urutan grup yang ditetapkan', () => {
       'Penjualan > Kasir Jaga, Kasir, Data struk penjualan',
       'Data Debitur',
       'Pengaturan',
+      'Panduan',
     ]);
   });
 
