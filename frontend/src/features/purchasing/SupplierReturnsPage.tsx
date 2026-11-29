@@ -440,7 +440,7 @@ function SupplierReturnDetailDialog({ returnId, onClose }: { returnId: number; o
           </div>
         </div>
       </Modal>
-      <SupplierReturnPrintSheet returnDoc={returnDoc} storeName={me?.store?.name ?? 'POS Retail SMK'} />
+      <SupplierReturnPrintSheet returnDoc={returnDoc} storeName={me?.store?.name ?? 'Ritel'} />
     </>
   );
 }

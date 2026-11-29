@@ -1,4 +1,4 @@
-# Setup Laravel dan Migration — POS Retail SMK (Paket 1)
+# Setup Laravel dan Migration — Ritel (Paket 1)
 
 Isi paket: `laravel/database/migrations/` (55 migration, urut sesuai dependensi FK) dan
 `laravel/app/Models/User.php`. Migration dihasilkan dari `schema_paket1.sql` dan sudah

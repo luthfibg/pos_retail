@@ -20,7 +20,7 @@ export function ReceiptView({ sale, paperSize = '80' }: { sale: Sale; paperSize?
       )}
 
       <div className="text-center">
-        <div className="text-sm font-bold">{r.store_name ?? 'POS Retail SMK'}</div>
+        <div className="text-sm font-bold">{r.store_name ?? 'Ritel'}</div>
         <div>{sale.doc_number}</div>
         <div>{formatDateTime(sale.posted_at)}</div>
         <div>Kasir: {sale.cashier_name ?? '—'}</div>

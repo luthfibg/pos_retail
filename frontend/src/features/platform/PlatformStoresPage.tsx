@@ -69,7 +69,7 @@ export function PlatformStoresPage() {
     <div className="min-h-dvh bg-slate-50">
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4">
         <div>
-          <div className="text-sm font-semibold">POS Retail · Management Retail</div>
+          <div className="text-sm font-semibold">Ritel · Management Retail</div>
           <div className="text-xs text-slate-500">Operator sistem · {me?.user.name}</div>
         </div>
         <button type="button" onClick={() => void logout()} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">

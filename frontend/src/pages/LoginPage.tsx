@@ -48,7 +48,7 @@ export function LoginPage() {
     <div className="flex h-full items-center justify-center p-4">
       <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <div>
-          <h1 className="text-xl font-semibold">POS Retail SMK</h1>
+          <h1 className="text-xl font-semibold">Ritel</h1>
           <p className="text-sm text-slate-500">Masuk untuk melanjutkan</p>
         </div>
 

@@ -1,4 +1,4 @@
-# Frontend POS Retail SMK — Panduan
+# Frontend Ritel — Panduan
 
 Stack: Vite + React 19 + TypeScript (strict) · React Router · TanStack Query · Tailwind v4 · Vitest.
 

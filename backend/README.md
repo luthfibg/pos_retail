@@ -1,6 +1,6 @@
-# POS Retail SMK — Backend
+# Ritel — Backend
 
-REST API untuk POS Retail SMK, dibangun dengan Laravel 13, PHP 8.3+, Sanctum, dan MySQL 8.0.16+. Fitur yang tersedia mencakup autentikasi dan hak akses, kategori, supplier, produk, data karyawan, notifikasi, serta fondasi inventory. Fitur yang belum selesai dan kontrak endpoint terbaru tercatat di [progres backend](../docs/BACKEND_PROGRESS.md).
+REST API untuk Ritel, dibangun dengan Laravel 13, PHP 8.3+, Sanctum, dan MySQL 8.0.16+. Fitur yang tersedia mencakup autentikasi dan hak akses, kategori, supplier, produk, data karyawan, notifikasi, serta fondasi inventory. Fitur yang belum selesai dan kontrak endpoint terbaru tercatat di [progres backend](../docs/BACKEND_PROGRESS.md).
 
 ## Menjalankan lokal
 

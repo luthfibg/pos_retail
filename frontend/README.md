@@ -1,6 +1,6 @@
-# POS Retail SMK — Frontend
+# Ritel — Frontend
 
-Antarmuka web POS Retail SMK menggunakan React 19, TypeScript, Vite, React Router, TanStack Query, dan Tailwind CSS. Aplikasi masih dikembangkan; halaman login dan pengelolaan produk sudah tersedia, sementara beberapa modul lain masih berupa placeholder.
+Antarmuka web Ritel menggunakan React 19, TypeScript, Vite, React Router, TanStack Query, dan Tailwind CSS. Aplikasi masih dikembangkan; halaman login dan pengelolaan produk sudah tersedia, sementara beberapa modul lain masih berupa placeholder.
 
 ## Menjalankan lokal
 

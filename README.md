@@ -1,4 +1,4 @@
-# POS Retail SMK
+# Ritel
 
 Aplikasi POS untuk toko retail di lingkungan pabrik. Mendukung penjualan tunai dan kredit karyawan dengan tagihan gabungan untuk HRD.
 
