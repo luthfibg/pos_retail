@@ -142,6 +142,21 @@ class PurchaseOrderService
      */
     public function create(User $actor, int $storeId, array $data): array
     {
+        $shared = array_diff_key($data, ['supplier_id' => true, 'items' => true]);
+        $shared['orders'] = [['supplier_id' => $data['supplier_id'], 'items' => $data['items']]];
+
+        return $this->createMany($actor, $storeId, $shared, single: true)[0];
+    }
+
+    /**
+     * Membuat satu PO per supplier dari satu PR dalam satu transaksi (semua berhasil atau tidak sama sekali).
+     * Termin, tanggal, rekening, dan autentikasi Owner berlaku sama untuk seluruh PO.
+     *
+     * @param  array<string, mixed>  $data  pr_id, bank_account_id, approver credentials, payment_terms?, order_date?, expected_date?, orders[] (supplier_id, items[])
+     * @return list<array<string, mixed>>
+     */
+    public function createMany(User $actor, int $storeId, array $data, bool $single = false): array
+    {
         abort_unless($this->permissions->allows($actor, 'purchase_order.create', $storeId), 403, 'Anda tidak berwenang membuat PO.');
 
         $owner = $this->ownerSettings->get($storeId)['owner'];
@@ -181,7 +196,7 @@ class PurchaseOrderService
             $approver = $actor;
         }
 
-        $id = DB::transaction(function () use ($actor, $approver, $storeId, $data) {
+        $ids = DB::transaction(function () use ($actor, $approver, $storeId, $data, $single) {
             $pr = DB::table('purchase_requisitions')
                 ->where('store_id', $storeId)->where('id', (int) $data['pr_id'])->lockForUpdate()->first();
 
@@ -203,11 +218,6 @@ class PurchaseOrderService
                 }
             }
 
-            $supplier = DB::table('suppliers')->where('store_id', $storeId)->where('id', (int) $data['supplier_id'])->first();
-
-            if ($supplier === null || ! $supplier->is_active) {
-                throw ValidationException::withMessages(['supplier_id' => ['Supplier tidak ditemukan atau nonaktif.']]);
-            }
             $bank = DB::table('bank_accounts')
                 ->where('store_id', $storeId)
                 ->where('id', (int) $data['bank_account_id'])
@@ -217,9 +227,7 @@ class PurchaseOrderService
                 throw ValidationException::withMessages(['bank_account_id' => ['Rekening tidak ditemukan atau nonaktif.']]);
             }
 
-            $items = $this->normalizeItems($pr, $data['items'], null, (int) $supplier->id);
             [$orderDate, $expectedDate] = $this->dates($data);
-            $total = $this->sumTotal($items);
             $paymentTerms = $this->purchaseOrderPaymentTerms($data['payment_terms'] ?? 'cod');
             $paymentTermDays = $paymentTerms === 'top' ? (int) ($data['payment_term_days'] ?? 0) : null;
             if ($paymentTerms === 'top' && $paymentTermDays < 1) {
@@ -229,49 +237,68 @@ class PurchaseOrderService
                 throw ValidationException::withMessages(['payment_term_days' => ['Jumlah hari hanya berlaku untuk termin TOP.']]);
             }
 
-            $id = DB::table('purchase_orders')->insertGetId([
-                'store_id' => $storeId,
-                'doc_number' => $this->nextDocNumber($storeId, 'PO'),
-                'pr_id' => $pr->id,
-                'supplier_id' => $supplier->id,
-                'bank_account_id' => $bank->id,
-                'payment_terms' => $paymentTerms,
-                'payment_term_days' => $paymentTermDays,
-                'total' => Decimal::moneyString($total),
-                'status' => 'draft',
-                'order_date' => $orderDate,
-                'expected_date' => $expectedDate,
-                'created_by' => $actor->id,
-            ]);
+            $ids = [];
 
-            $this->insertItems($id, $items);
-            DB::table('purchase_orders')->where('id', $id)->update(['status' => 'approved']);
-            $this->syncConversion((int) $pr->id, $actor, $storeId);
+            foreach (array_values($data['orders']) as $index => $order) {
+                $prefix = $single ? '' : "orders.{$index}.";
 
-            $this->audit->log(
-                'purchase_order.create',
-                'purchase_order',
-                $id,
-                after: [
-                    'pr_id' => (int) $pr->id,
-                    'supplier_id' => (int) $supplier->id,
+                $supplier = DB::table('suppliers')->where('store_id', $storeId)->where('id', (int) $order['supplier_id'])->first();
+
+                if ($supplier === null || ! $supplier->is_active) {
+                    throw ValidationException::withMessages(["{$prefix}supplier_id" => ['Supplier tidak ditemukan atau nonaktif.']]);
+                }
+
+                // Item PO sebelumnya dalam transaksi ini sudah tersimpan, sehingga sisa qty PR dihitung kumulatif.
+                $items = $this->normalizeItems($pr, $order['items'], null, (int) $supplier->id, $prefix);
+                $total = $this->sumTotal($items);
+
+                $id = DB::table('purchase_orders')->insertGetId([
+                    'store_id' => $storeId,
+                    'doc_number' => $this->nextDocNumber($storeId, 'PO'),
+                    'pr_id' => $pr->id,
+                    'supplier_id' => $supplier->id,
+                    'bank_account_id' => $bank->id,
                     'payment_terms' => $paymentTerms,
                     'payment_term_days' => $paymentTermDays,
-                    'items' => count($items),
                     'total' => Decimal::moneyString($total),
-                    'status' => 'approved',
-                    'bank_account_id' => (int) $bank->id,
-                    'approved_by' => $approver->id,
-                ],
-                selfApproval: (int) $pr->requested_by === $approver->id,
-                actorId: $actor->id,
-                storeId: $storeId,
-            );
+                    'status' => 'draft',
+                    'order_date' => $orderDate,
+                    'expected_date' => $expectedDate,
+                    'created_by' => $actor->id,
+                ]);
 
-            return $id;
+                $this->insertItems($id, $items);
+                DB::table('purchase_orders')->where('id', $id)->update(['status' => 'approved']);
+
+                $this->audit->log(
+                    'purchase_order.create',
+                    'purchase_order',
+                    $id,
+                    after: [
+                        'pr_id' => (int) $pr->id,
+                        'supplier_id' => (int) $supplier->id,
+                        'payment_terms' => $paymentTerms,
+                        'payment_term_days' => $paymentTermDays,
+                        'items' => count($items),
+                        'total' => Decimal::moneyString($total),
+                        'status' => 'approved',
+                        'bank_account_id' => (int) $bank->id,
+                        'approved_by' => $approver->id,
+                    ],
+                    selfApproval: (int) $pr->requested_by === $approver->id,
+                    actorId: $actor->id,
+                    storeId: $storeId,
+                );
+
+                $ids[] = $id;
+            }
+
+            $this->syncConversion((int) $pr->id, $actor, $storeId);
+
+            return $ids;
         });
 
-        return $this->load($storeId, $id, true) ?? [];
+        return array_map(fn (int $id) => $this->load($storeId, $id, true) ?? [], $ids);
     }
 
     /**
@@ -860,7 +887,7 @@ class PurchaseOrderService
      * @param  list<array<string, mixed>>  $items
      * @return list<array<string, mixed>>
      */
-    private function normalizeItems(object $pr, array $items, ?int $exceptPoId, int $supplierId): array
+    private function normalizeItems(object $pr, array $items, ?int $exceptPoId, int $supplierId, string $errorPrefix = ''): array
     {
         $prItems = DB::table('purchase_requisition_items')->where('pr_id', $pr->id)->get()->keyBy('product_id');
         $ordered = $this->requisitions->orderedByProduct((int) $pr->id, $exceptPoId);
@@ -883,19 +910,19 @@ class PurchaseOrderService
             $productId = (int) $item['product_id'];
 
             if (! $prItems->has($productId)) {
-                $errors["items.{$i}.product_id"] = ['Produk ini tidak ada di PR.'];
+                $errors["{$errorPrefix}items.{$i}.product_id"] = ['Produk ini tidak ada di PR.'];
 
                 continue;
             }
 
             if (! isset($supplierProducts[$productId])) {
-                $errors["items.{$i}.product_id"] = ['Supplier ini tidak terhubung ke produk.'];
+                $errors["{$errorPrefix}items.{$i}.product_id"] = ['Supplier ini tidak terhubung ke produk.'];
 
                 continue;
             }
 
             if (isset($seen[$productId])) {
-                $errors["items.{$i}.product_id"] = ['Produk sudah ada di daftar PO ini; gabungkan jumlahnya.'];
+                $errors["{$errorPrefix}items.{$i}.product_id"] = ['Produk sudah ada di daftar PO ini; gabungkan jumlahnya.'];
 
                 continue;
             }
@@ -905,7 +932,7 @@ class PurchaseOrderService
             $remaining = Decimal::qty($prItems->get($productId)->qty) - ($ordered[$productId] ?? 0);
 
             if ($qty > $remaining) {
-                $errors["items.{$i}.qty_ordered"] = ['Melebihi sisa qty PR (sisa '.Decimal::qtyString(max(0, $remaining)).').'];
+                $errors["{$errorPrefix}items.{$i}.qty_ordered"] = ['Melebihi sisa qty PR (sisa '.Decimal::qtyString(max(0, $remaining)).').'];
 
                 continue;
             }

@@ -1386,6 +1386,8 @@ export interface PurchaseRequisitionSummary {
   requested_by: number;
   requester_name: string;
   is_auto_generated: boolean;
+  /** Jumlah supplier berbeda bila sisa item dipesan ke supplier awalnya; null bila Permintaan belum siap dibuat PO. */
+  po_supplier_count?: number | null;
   submitted_at: string | null;
   created_at: string;
 }
@@ -1527,6 +1529,14 @@ export interface PurchaseOrderInput {
     product_id: number;
     qty_ordered: Decimal;
     unit_price: Decimal;
+  }>;
+}
+
+/** Satu PO per supplier dalam satu pengiriman; termin, tanggal, rekening, dan persetujuan Owner berlaku untuk semua PO. */
+export interface PurchaseOrderBatchInput extends Omit<PurchaseOrderInput, 'supplier_id' | 'items'> {
+  orders: Array<{
+    supplier_id: number;
+    items: PurchaseOrderInput['items'];
   }>;
 }
 

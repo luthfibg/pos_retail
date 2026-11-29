@@ -193,7 +193,7 @@ export function PurchaseRequisitionsPage() {
       {createPoForPr && <PurchaseOrderCreateDialog
         pr={createPoForPr}
         onClose={() => setCreatePoForPr(null)}
-        onCreated={(po) => { setCreatePoForPr(null); setManagePoId(po.id); void list.refetch(); }}
+        onCreated={(created) => { setCreatePoForPr(null); if (created.length === 1 && created[0]) setManagePoId(created[0].id); void list.refetch(); }}
       />}
       {managePoId !== null && <PurchaseOrderManageDialog
         poId={managePoId}

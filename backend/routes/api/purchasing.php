@@ -28,6 +28,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('purchase-orders', [PurchaseOrderController::class, 'index']);
     Route::get('purchase-orders/{po}', [PurchaseOrderController::class, 'show'])->whereNumber('po');
     Route::post('purchase-orders', [PurchaseOrderController::class, 'store'])->middleware('can:purchase_order.create');
+    Route::post('purchase-orders/batch', [PurchaseOrderController::class, 'storeBatch'])->middleware('can:purchase_order.create');
     Route::patch('purchase-orders/{po}', [PurchaseOrderController::class, 'update'])->whereNumber('po')->middleware('can:purchase_order.create');
     Route::post('purchase-orders/{po}/submit', [PurchaseOrderController::class, 'submit'])->whereNumber('po')->middleware('can:purchase_order.create');
     Route::post('purchase-orders/{po}/confirm', [PurchaseOrderController::class, 'confirm'])->whereNumber('po')->middleware('can:purchase_requisition.approve');

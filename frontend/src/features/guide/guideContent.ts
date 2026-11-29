@@ -163,14 +163,14 @@ const ADMIN_SECTIONS: GuideSection[] = [
       {
         kind: 'steps', title: 'Buat PO',
         items: [
-          'Tab Buat Pemesanan: klik Buat PO.',
-          'Pilih Supplier.',
+          'Tab Buat Pemesanan: klik Buat PO (Buat Semua PO bila produknya dari lebih dari satu supplier).',
+          'Semua produk Permintaan tampil dengan supplier terpilih otomatis; ganti supplier per baris bila perlu.',
           'Pilih Termin pembayaran; isi Jumlah hari TOP bila termin TOP.',
           'Isi Tanggal PO dan Permintaan tiba.',
           'Atur jumlah tiap item (maks. sesuai sisa Permintaan).',
           'Pilih Rekening.',
           'Persetujuan Owner: isi Nama Owner dan Password Owner atau Kunci otorisasi, sesuai mode.',
-          'Klik Lanjutkan. PO langsung disetujui dan pindah ke tab Cetak Dokumen.',
+          'Klik Lanjutkan. Satu PO dibuat untuk tiap supplier, langsung disetujui, dan pindah ke tab Cetak Dokumen.',
         ],
       },
       {
@@ -185,8 +185,10 @@ const ADMIN_SECTIONS: GuideSection[] = [
       {
         kind: 'list', title: 'Aturan',
         items: [
-          'Satu PO untuk satu supplier; supplier berbeda dibuat PO terpisah.',
-          'Hanya produk yang terkait supplier terpilih yang dapat dipesan.',
+          'Satu PO untuk satu supplier; produk dengan supplier sama digabung dalam satu PO.',
+          'Semua PO dari satu Permintaan dibuat sekaligus: semuanya berhasil atau tidak ada yang dibuat.',
+          'Termin, tanggal, rekening, dan persetujuan Owner berlaku untuk semua PO dalam satu pengiriman.',
+          'Supplier tiap produk dipilih dari supplier yang terhubung ke produk itu.',
           'Permintaan otomatis berlabel Otomatis · pemantauan stok; tidak dapat diubah atau dibatalkan manual.',
           'Permintaan otomatis dibuat untuk produk Aktif dengan stok ≤ ambang dan Jumlah isi ulang > 0.',
           'Produk yang sudah tercakup Permintaan atau PO aktif tidak diminta ulang.',
@@ -291,7 +293,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
         items: [
           'Retur langsung mengurangi stok.',
           'Retur membuat Permintaan otomatis sesuai jumlah retur.',
-          'Supplier tetap dipilih saat membuat PO.',
+          'Supplier dipilih per produk saat membuat PO.',
         ],
       },
     ],

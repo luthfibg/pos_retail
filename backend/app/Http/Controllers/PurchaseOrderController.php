@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\ApprovalRequest;
 use App\Http\Requests\ReasonRequest;
+use App\Http\Requests\StorePurchaseOrderBatchRequest;
 use App\Http\Requests\StorePurchaseOrderRequest;
 use App\Http\Requests\UpdatePurchaseOrderRequest;
 use App\Services\PurchaseOrderService;
@@ -54,6 +55,16 @@ class PurchaseOrderController extends Controller
 
         return response()->json([
             'data' => $this->orders->create($user, $this->stores->requireIdFor($user), $request->validated()),
+        ], 201);
+    }
+
+    /** Satu PO per supplier dari satu PR, dibuat atomik dalam satu permintaan. */
+    public function storeBatch(StorePurchaseOrderBatchRequest $request): JsonResponse
+    {
+        $user = $request->user();
+
+        return response()->json([
+            'data' => $this->orders->createMany($user, $this->stores->requireIdFor($user), $request->validated()),
         ], 201);
     }
 

@@ -122,3 +122,8 @@ export function matchesPr(pr: PurchaseRequisitionSummary, needle: string): boole
 export function matchesPo(po: PurchaseOrderSummary, needle: string): boolean {
   return includes(needle, po.doc_number, po.pr_doc_number, po.supplier_name);
 }
+
+/** Label tombol di daftar Permintaan: bila sisa item tersebar ke banyak supplier, semua PO dibuat sekaligus. */
+export function createPoLabel(pr: Pick<PurchaseRequisitionSummary, 'po_supplier_count'>): string {
+  return (pr.po_supplier_count ?? 0) > 1 ? 'Buat Semua PO' : 'Buat PO';
+}

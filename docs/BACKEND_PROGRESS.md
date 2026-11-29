@@ -473,6 +473,7 @@ Daftar supplier dapat dibaca oleh pemegang `supplier.manage`, `purchase_order.cr
 | GET | `/api/purchase-orders` | Salah satu: `purchase_order.create`, `purchase_order.send`, `purchase_requisition.approve`, `goods_receipt.create` | Daftar. Pengelola PO: semua; **Kasir: hanya PO yang bisa menerima barang, tanpa harga** (`unit_price`/`total` = `null`). Query: `status`, `receipt_status`, `supplier_id`, `pr_id`, `receivable=1`, `q`, `per_page` |
 | GET | `/api/purchase-orders/{po}` | Sama dengan izin daftar | Detail + item, rekening tersamarkan, dan daftar penerimaan; pembatasan status untuk Kasir tetap berlaku |
 | POST | `/api/purchase-orders` | `purchase_order.create` | Buat PO langsung `approved` secara atomik dari PR lolos Finance; request mewajibkan rekening aktif (`bank_account_id`), item, akun Owner terpilih (`approver_user_id`), dan autentikasi ulang sesuai mode. Tidak memeriksa saldo atau membuat alokasi |
+| POST | `/api/purchase-orders/batch` | `purchase_order.create` | 🟡 Buat **satu PO per supplier** dari satu PR dalam satu transaksi atomik (semua berhasil atau tidak ada yang dibuat). Satu autentikasi Owner; rekening, termin, dan tanggal berlaku untuk semua PO. Respons `201` `{ "data": [PO, …] }` berurutan seperti `orders`. Endpoint `POST /api/purchase-orders` tetap tersedia untuk satu supplier |
 | PATCH | `/api/purchase-orders/{po}` | `purchase_order.create` | Ubah hanya PO `draft` lama (`pr_id` tidak dapat diubah); PO baru tidak memiliki tahap draft |
 | POST | `/api/purchase-orders/{po}/submit` | `purchase_order.create` | Endpoint kompatibilitas untuk PO draft lama; draft menjadi `pending_confirmation` tanpa alokasi dana |
 | POST | `/api/purchase-orders/{po}/confirm` | `purchase_requisition.approve` | Endpoint kompatibilitas untuk PO lama berstatus `pending_confirmation`; PO baru sudah disetujui saat dibuat |
@@ -488,7 +489,18 @@ Permintaan buat:
 ```
 `payment_terms` adalah `top|cbd|cod`; TOP wajib menyertakan `payment_term_days` (1–65535), sedangkan CBD/COD tidak memakai jumlah hari. Nilai termin bawaan supplier lama dipetakan: `credit` → TOP, `prepaid` → CBD, `cod` → COD. `order_date` default hari ini (WIB).
 
-Setiap produk dalam PO harus terhubung ke `supplier_id` PO. Validasi ini berlaku di backend saat membuat PO maupun mengubah item/supplier pada PO draft. Untuk membagi Permintaan lintas supplier, buat PO terpisah untuk masing-masing supplier dan hanya masukkan produk yang terhubung dengannya.
+Setiap produk dalam PO harus terhubung ke `supplier_id` PO. Validasi ini berlaku di backend saat membuat PO maupun mengubah item/supplier pada PO draft. Untuk membagi Permintaan lintas supplier, kirim satu `POST /api/purchase-orders/batch` (satu PO per supplier, atomik) atau buat PO terpisah lewat endpoint tunggal; hanya masukkan produk yang terhubung dengan supplier PO itu.
+
+Permintaan buat batch (`orders[].supplier_id` harus unik; tiap `items` mengikuti aturan item PO tunggal; sisa qty PR dihitung kumulatif antar PO dalam permintaan yang sama):
+```json
+{ "pr_id": 5, "bank_account_id": 1, "approver_user_id": 3, "approver_password": "…",
+  "payment_terms": "cod", "order_date": "2026-11-29",
+  "orders": [
+    { "supplier_id": 2, "items": [ { "product_id": 12, "qty_ordered": "10", "unit_price": "2400" }, { "product_id": 13, "qty_ordered": "4", "unit_price": "900" } ] },
+    { "supplier_id": 7, "items": [ { "product_id": 14, "qty_ordered": "6", "unit_price": "500" } ] }
+  ] }
+```
+Daftar PR (`GET /api/purchase-requisitions`) kini menyertakan `po_supplier_count`: jumlah supplier berbeda bila setiap sisa item PR dipesan ke supplier pertamanya (urut nama, lalu id; aturan yang sama dengan pilihan awal form PO). `null` untuk PR yang belum siap dibuat PO. Dipakai UI untuk label tombol **Buat PO** / **Buat Semua PO**. Urutan `suppliers` pada `GET /api/purchase-requisitions/{pr}/purchase-order-items` kini deterministik (nama, lalu id).
 
 Status PO baru: `approved` → `sent` → `partially_received` → `received`; cabang `cancelled`. PO lama dapat tetap berstatus `draft` atau `pending_confirmation` dan memakai endpoint kompatibilitas. Semua PO baru memerlukan autentikasi Owner saat dibuat, tanpa auto-approval berdasarkan estimasi PR. Status penerimaan terpisah: `receipt_status` = `none|partial|complete`; penerimaan barang tidak otomatis melunasi PO. `payment_status` berubah hanya saat pembayaran aktual dicatat (`unpaid|partial|paid`).
 
@@ -561,6 +573,7 @@ Permintaan final:
 | `note` / `reason` | Alasan wajib (kembalikan, tolak, batal, tutup) | Fokus ke kolom alasan |
 | `pr_id` | PR belum `approved` / sudah seluruhnya jadi PO | Muat ulang PR |
 | `items.N.qty_ordered` | Melebihi jumlah PR yang masih tersedia | Muat ulang daftar item PO dari endpoint ketersediaan |
+| `orders.N.items.M.qty_ordered`, `orders.N.items.M.product_id`, `orders.N.supplier_id` | Kunci yang sama pada `POST /api/purchase-orders/batch`, dengan `N` = indeks di `orders`; tidak ada PO yang dibuat | Muat ulang daftar item PO dan tampilkan pesan |
 | `po_id` | PO belum/tidak lagi bisa menerima barang | Tampilkan pesan |
 | `receiving_location_id` | Lokasi tidak aktif/tidak dimiliki toko, atau gudang tidak diizinkan oleh `warehouse_enabled` | Pilih lokasi toko aktif atau aktifkan konfigurasi gudang |
 | `items.N.qty_received` | Melebihi sisa pesanan / kedua jumlah kosong | Tampilkan sisa dari pesan |
@@ -972,6 +985,7 @@ Sinkronisasi dipanggil atomik dari stok awal, penjualan/void, penerimaan barang,
 - Tidak ada permission baru dan tidak ada migration baru pada tahap 2.7. Stok awal tetap memakai `inventory.adjust.approve` (ASUMSI sampai ada permission khusus).
 
 ## Riwayat
+- **2026-11-29** — `POST /api/purchase-orders/batch`: satu PO per supplier dari satu PR dalam satu transaksi atomik (satu autentikasi Owner; termin, tanggal, dan rekening dipakai bersama; sisa qty PR divalidasi kumulatif antar PO). `PurchaseOrderService::create` kini memanggil `createMany`; kunci error PO tunggal tidak berubah. Daftar PR mengembalikan `po_supplier_count`, dan urutan supplier pada endpoint ketersediaan item PO dibuat deterministik. Test baru `PurchaseOrderBatchTest` (7 test) 🟡 ditulis tetapi belum dijalankan (agent tidak punya PHP); jalankan `php artisan test --filter=PurchaseOrder` dan `PurchaseRequisitionTest`.
 - **2026-11-07** — Penerimaan PO menjadi final dan sekali saja: server menghitung jumlah diterima dari sisa PO dikurangi barang rusak/tidak dikirim, memposting stok, menutup PO, dan membuat retur karantina untuk barang rusak dalam transaksi atomik. API daftar/detail GR tidak mengirim `status`; GR hanya memuat status verifikasi dokumen. Tes `GoodsReceiptTest` (23/267), `SupplierReturnTest` (8/78), dan `PurchaseOrderTest` (19/184) lulus.
 - **2026-11-04** — Alur PR/PO disederhanakan menjadi Finance pass → create PO atomik (pilih rekening, reservasi dana, satu otorisasi Owner) → cetak lalu konfirmasi kirim. Tes `PurchaseOrderTest` + `PurchaseRequisitionTest`: 31 lulus; Pint lulus.
 - **2026-11-04** — Pemantauan stok per toko dengan ambang default 3.000, field `restock_quantity` di master produk, dan satu PR otomatis dinamis yang menghitung estimasi HPP/total; sinkronisasi atomik pada perubahan stok/master/setting, sementara Kasir hanya dapat meneruskan PR otomatis. Migration 000065. Validasi terarah 122 test (1.158 assertions) dan Pint lulus.

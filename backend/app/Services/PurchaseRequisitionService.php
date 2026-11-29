@@ -70,7 +70,16 @@ class PurchaseRequisitionService
             $query->where('pr.doc_number', 'like', "{$term}%");
         }
 
-        return $query->orderByDesc('pr.id')->paginate($perPage)->through(fn ($row) => [
+        $page = $query->orderByDesc('pr.id')->paginate($perPage);
+        $supplierCounts = $this->defaultSupplierCounts(
+            $page->getCollection()
+                ->filter(fn ($row) => in_array($row->status, ['approved', 'finance_checked'], true))
+                ->map(fn ($row) => (int) $row->id)
+                ->values()
+                ->all(),
+        );
+
+        return $page->through(fn ($row) => [
             'id' => (int) $row->id,
             'doc_number' => $row->doc_number,
             'status' => $row->status,
@@ -80,6 +89,7 @@ class PurchaseRequisitionService
             'requested_by' => (int) $row->requested_by,
             'requester_name' => $row->requester_name,
             'is_auto_generated' => (bool) $row->is_auto_generated,
+            'po_supplier_count' => $supplierCounts[(int) $row->id] ?? null,
             'submitted_at' => $row->submitted_at,
             'created_at' => $row->created_at,
         ]);
@@ -154,6 +164,7 @@ class PurchaseRequisitionService
                 ->whereIn('ps.product_id', $productIds)
                 ->where('s.is_active', true)
                 ->orderBy('s.name')
+                ->orderBy('s.id')
                 ->get(['ps.product_id', 's.id', 's.code', 's.name'])
                 ->groupBy('product_id');
 
@@ -170,6 +181,64 @@ class PurchaseRequisitionService
         unset($item);
 
         return ['pr_id' => (int) $pr->id, 'items' => $items];
+    }
+
+    /**
+     * Jumlah supplier berbeda bila setiap sisa item PR dipesan ke supplier pertamanya (urut nama, lalu id).
+     * Aturan ini sama dengan pilihan awal di form PO, sehingga dipakai untuk label tombol "Buat PO" / "Buat Semua PO".
+     *
+     * @param  list<int>  $prIds
+     * @return array<int, int> pr_id => jumlah supplier
+     */
+    public function defaultSupplierCounts(array $prIds): array
+    {
+        if ($prIds === []) {
+            return [];
+        }
+
+        $items = DB::table('purchase_requisition_items')->whereIn('pr_id', $prIds)->get(['pr_id', 'product_id', 'qty']);
+
+        $orderedByPr = [];
+        $sums = DB::table('purchase_order_items as poi')
+            ->join('purchase_orders as po', 'po.id', '=', 'poi.po_id')
+            ->whereIn('po.pr_id', $prIds)
+            ->where('po.status', '<>', 'cancelled')
+            ->groupBy('po.pr_id', 'poi.product_id')
+            ->selectRaw('po.pr_id, poi.product_id, SUM(poi.qty_ordered) as ordered')
+            ->get();
+        foreach ($sums as $row) {
+            $orderedByPr[(int) $row->pr_id][(int) $row->product_id] = Decimal::qty((string) $row->ordered);
+        }
+
+        $productIds = $items->pluck('product_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+        $firstSupplier = [];
+        $links = DB::table('product_suppliers as ps')
+            ->join('suppliers as s', 's.id', '=', 'ps.supplier_id')
+            ->whereIn('ps.product_id', $productIds)
+            ->where('s.is_active', true)
+            ->orderBy('s.name')
+            ->orderBy('s.id')
+            ->get(['ps.product_id', 's.id']);
+        foreach ($links as $row) {
+            $firstSupplier[(int) $row->product_id] ??= (int) $row->id;
+        }
+
+        $suppliersByPr = [];
+        foreach ($items as $item) {
+            $remaining = Decimal::qty((string) $item->qty) - ($orderedByPr[(int) $item->pr_id][(int) $item->product_id] ?? 0);
+            $supplierId = $firstSupplier[(int) $item->product_id] ?? null;
+
+            if ($remaining > 0 && $supplierId !== null) {
+                $suppliersByPr[(int) $item->pr_id][$supplierId] = true;
+            }
+        }
+
+        $result = [];
+        foreach ($prIds as $prId) {
+            $result[$prId] = count($suppliersByPr[$prId] ?? []);
+        }
+
+        return $result;
     }
 
     /**

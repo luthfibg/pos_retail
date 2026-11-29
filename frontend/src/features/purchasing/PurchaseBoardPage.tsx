@@ -17,6 +17,7 @@ import {
 import {
   FLOW_STAGES,
   buildBoard,
+  createPoLabel,
   isPoPrintable,
   isPrPrintable,
   matchesPo,
@@ -310,10 +311,16 @@ export function PurchaseBoardPage() {
         {createPoForPr && <PurchaseOrderCreateDialog
           pr={createPoForPr}
           onClose={() => setCreatePoForPr(null)}
-          onCreated={(po) => {
+          onCreated={(created) => {
             setCreatePoForPr(null);
-            watch.current = { kind: 'po', id: po.id, stage: 'po_send' };
-            setManagePoId(po.id);
+            const [first] = created;
+            if (first && created.length === 1) {
+              watch.current = { kind: 'po', id: first.id, stage: 'po_send' };
+              setManagePoId(first.id);
+            } else if (first) {
+              openTab('po_send');
+              setNotice({ doc: `${created.length} PO`, statusText: ORDER_STATUS_LABEL.approved, tab: 'po_send', kind: 'po', id: first.id });
+            }
             refetchAll();
           }}
         />}
@@ -391,7 +398,7 @@ function PrTable({ rows, stage, highlightId, busyKey, canAct, canCreatePo, onOpe
                   {canAct(pr)
                     ? <button type="button" onClick={() => onOpen(pr)} className="rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white">Cek</button>
                     : <button type="button" onClick={() => onOpen(pr)} className="font-medium text-blue-700 hover:underline">Detail</button>}
-                  {canCreatePo && stage === 'po_prepare' && <button type="button" disabled={busyKey === `pr-${pr.id}`} onClick={() => onCreatePo(pr)} className="rounded-md bg-blue-700 px-3 py-1.5 font-medium text-white disabled:opacity-60">{busyKey === `pr-${pr.id}` ? 'Memuat…' : 'Buat PO'}</button>}
+                  {canCreatePo && stage === 'po_prepare' && <button type="button" disabled={busyKey === `pr-${pr.id}`} onClick={() => onCreatePo(pr)} className="rounded-md bg-blue-700 px-3 py-1.5 font-medium text-white disabled:opacity-60">{busyKey === `pr-${pr.id}` ? 'Memuat…' : createPoLabel(pr)}</button>}
                 </span>
               </td>
             </tr>

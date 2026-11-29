@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Field, inputCls } from '@/components/ui/Field';
 import { LocalDecimalInput } from '@/components/ui/LocalDecimalInput';
 import { Modal } from '@/components/ui/Modal';
-import { bankAccountApi, purchaseOrderApi, purchaseRequisitionApi, settingsApi, supplierApi } from '@/lib/api/endpoints';
-import type { ApprovalAuthMode, PurchaseOrder, PurchaseOrderPaymentTerms, PurchaseOrderStatus, PurchaseRequisition, Supplier } from '@/lib/api/types';
+import { bankAccountApi, purchaseOrderApi, purchaseRequisitionApi, settingsApi } from '@/lib/api/endpoints';
+import type { ApprovalAuthMode, PurchaseOrder, PurchaseOrderPaymentTerms, PurchaseOrderStatus, PurchaseRequisition } from '@/lib/api/types';
 import { formatDateTime, formatQty, formatRupiah } from '@/lib/format';
 import { centsToMoney, lineCents, moneyToCents, qtyToMilli } from '@/lib/money';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { PurchaseStageTracker } from './PurchaseStageTracker';
 import { isPoPrintable, poStage } from './purchaseFlow';
 import { PURCHASE_ORDER_PAYMENT_TERMS_LABEL } from './paymentTerms';
+import { defaultSupplierId, groupLinesBySupplier, type OrderLine } from './purchaseOrderBatch';
 
 export const ORDER_STATUS_LABEL: Record<PurchaseOrderStatus, string> = {
   draft: 'Draft',
@@ -23,26 +24,12 @@ export const ORDER_STATUS_LABEL: Record<PurchaseOrderStatus, string> = {
   cancelled: 'Dibatalkan',
 };
 
-type OrderLine = { selected: boolean; qty: string; price: string };
 type Credentials = { approver_username: string; approver_password: string; approver_key: string };
 
 function today(): string {
   const date = new Date();
   const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
   return localDate.toISOString().slice(0, 10);
-}
-
-async function loadActiveSuppliers(): Promise<Supplier[]> {
-  const firstPage = await supplierApi.list({ active_only: true, per_page: 100 });
-  if (firstPage.last_page === 1) return firstPage.data;
-
-  const remainingPages = await Promise.all(
-    Array.from({ length: firstPage.last_page - 1 }, (_, index) =>
-      supplierApi.list({ active_only: true, per_page: 100, page: index + 2 }),
-    ),
-  );
-
-  return [...firstPage.data, ...remainingPages.flatMap((page) => page.data)];
 }
 
 export function PurchaseOrderCreateDialog({
@@ -52,7 +39,7 @@ export function PurchaseOrderCreateDialog({
 }: {
   pr: PurchaseRequisition;
   onClose: () => void;
-  onCreated: (po: PurchaseOrder) => void;
+  onCreated: (pos: PurchaseOrder[]) => void;
 }) {
   const { me } = useAuth();
   const approvalMode: ApprovalAuthMode = me?.approval_auth_mode ?? 'password';
@@ -64,33 +51,11 @@ export function PurchaseOrderCreateDialog({
     queryKey: ['purchase-requisition', pr.id, 'purchase-order-items'],
     queryFn: () => purchaseRequisitionApi.purchaseOrderItems(pr.id),
   });
-  const supplierSelection = useQuery({
-    queryKey: ['settings', 'purchase-order-supplier-selection'],
-    queryFn: settingsApi.purchaseOrderSupplierSelection,
-  });
   const ownerSetting = useQuery({
     queryKey: ['settings', 'purchase-order-owner'],
     queryFn: settingsApi.purchaseOrderOwner,
   });
-  const masterSuppliers = useQuery({
-    queryKey: ['suppliers', 'purchase-order'],
-    queryFn: loadActiveSuppliers,
-    enabled: supplierSelection.data?.mode === 'manual',
-  });
   const rowsWithRemaining = availability.data?.items ?? [];
-  const productSupplierOptions = useMemo(() => {
-    const options = new Map<number, (typeof rowsWithRemaining)[number]['suppliers'][number]>();
-    for (const item of rowsWithRemaining) {
-      for (const supplier of item.suppliers) options.set(supplier.id, supplier);
-    }
-    return [...options.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [rowsWithRemaining]);
-  const automaticSupplierSelection = supplierSelection.data?.mode === 'product';
-  const supplierOptions = automaticSupplierSelection
-    ? productSupplierOptions
-    : masterSuppliers.data ?? [];
-  const autoSupplier = automaticSupplierSelection && supplierOptions.length === 1 ? supplierOptions[0] : null;
-  const [supplierId, setSupplierId] = useState('');
   const [bankAccountId, setBankAccountId] = useState('');
   const [terms, setTerms] = useState<PurchaseOrderPaymentTerms>('cod');
   const [paymentTermDays, setPaymentTermDays] = useState('');
@@ -101,45 +66,37 @@ export function PurchaseOrderCreateDialog({
   const initializedAvailability = useRef(false);
   useEffect(() => {
     if (!availability.data || initializedAvailability.current) return;
-    setLines(Object.fromEntries(availability.data.items.map((item) => [item.product_id, {
-      selected: true,
-      qty: String(item.qty_available),
-      price: item.est_price === null ? '' : String(item.est_price),
-    }])));
+    setLines(Object.fromEntries(availability.data.items.map((item) => {
+      const supplierId = defaultSupplierId(item);
+      return [item.product_id, {
+        selected: supplierId !== '',
+        qty: String(item.qty_available),
+        price: item.est_price === null ? '' : String(item.est_price),
+        supplierId,
+      }];
+    })));
     initializedAvailability.current = true;
   }, [availability.data]);
-  useEffect(() => {
-    if (!availability.data || !supplierSelection.data) return;
-    setSupplierId((current) => {
-      if (current && supplierOptions.some((supplier) => String(supplier.id) === current)) return current;
-      return autoSupplier ? String(autoSupplier.id) : '';
-    });
-  }, [availability.data, autoSupplier, supplierOptions, supplierSelection.data]);
-  const chosenSupplierId = Number(supplierId);
-  const availableItems = rowsWithRemaining.filter((item) =>
-    item.suppliers.some((supplier) => supplier.id === chosenSupplierId),
-  );
   const unmappedItems = rowsWithRemaining.filter((item) => item.suppliers.length === 0);
-  const selectedLineCount = availableItems.filter((item) => lines[item.product_id]?.selected).length;
-  const totalCents = availableItems.reduce((total, item) => {
+  const selectedLineCount = rowsWithRemaining.filter((item) => lines[item.product_id]?.selected).length;
+  const totalCents = rowsWithRemaining.reduce((total, item) => {
     const line = lines[item.product_id];
     if (!line?.selected) return total;
     const quantity = qtyToMilli(line.qty);
     const price = moneyToCents(line.price);
     return quantity === null || price === null ? total : total + lineCents(quantity, price);
   }, 0n);
-  const hasInvalidSelectedLine = availableItems.some((item) => {
+  const hasInvalidSelectedLine = rowsWithRemaining.some((item) => {
     const line = lines[item.product_id];
     if (!line?.selected) return false;
-    return qtyToMilli(line.qty) === null || moneyToCents(line.price) === null;
+    return line.supplierId === '' || qtyToMilli(line.qty) === null || moneyToCents(line.price) === null;
   });
   const orderTotal = centsToMoney(totalCents);
   const bankAccounts = bankAccountsQuery.data ?? [];
   const selectedBank = bankAccounts.find((account) => String(account.id) === bankAccountId);
   const create = useMutation({
-    mutationFn: () => purchaseOrderApi.create({
+    mutationFn: () => purchaseOrderApi.createBatch({
       pr_id: pr.id,
-      supplier_id: Number(supplierId),
       bank_account_id: Number(bankAccountId),
       ...(ownerSetting.data?.owner ? { approver_user_id: ownerSetting.data.owner.id } : {}),
       ...(approvalMode !== 'key' ? { approver_password: credentials.approver_password } : {}),
@@ -148,26 +105,15 @@ export function PurchaseOrderCreateDialog({
       ...(terms === 'top' ? { payment_term_days: Number(paymentTermDays) } : {}),
       order_date: orderDate,
       expected_date: expectedDate || undefined,
-      items: availableItems.flatMap((item) => {
-        const line = lines[item.product_id];
-        return line?.selected ? [{
-          product_id: item.product_id,
-          qty_ordered: line.qty,
-          unit_price: line.price,
-        }] : [];
-      }),
+      orders: groupLinesBySupplier(rowsWithRemaining, lines),
     }),
     onSuccess: onCreated,
   });
 
-  function chooseSupplier(id: string) {
-    setSupplierId(id);
-  }
-
   function updateLine(productId: number, patch: Partial<OrderLine>) {
     setLines((current) => ({
       ...current,
-      [productId]: { selected: false, qty: '', price: '', ...current[productId], ...patch },
+      [productId]: { selected: false, qty: '', price: '', supplierId: '', ...current[productId], ...patch },
     }));
   }
 
@@ -181,22 +127,9 @@ export function PurchaseOrderCreateDialog({
       <form className="space-y-4 p-5" onSubmit={submit}>
         <ErrorNotice error={availability.error} />
         <ErrorNotice error={bankAccountsQuery.error} />
-        <ErrorNotice error={supplierSelection.error ?? masterSuppliers.error} />
         <ErrorNotice error={ownerSetting.error} />
         <ErrorNotice error={create.error} />
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Supplier">
-            <select
-              className={inputCls}
-              required
-              value={supplierId}
-              onChange={(event) => chooseSupplier(event.target.value)}
-              disabled={availability.isLoading || supplierSelection.isLoading || supplierSelection.isError || masterSuppliers.isLoading || masterSuppliers.isError || (automaticSupplierSelection && supplierOptions.length <= 1)}
-            >
-              <option value="">{supplierOptions.length === 0 ? (automaticSupplierSelection ? 'Tidak ada supplier produk' : 'Tidak ada supplier aktif') : 'Pilih supplier'}</option>
-              {supplierOptions.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.code} · {supplier.name}</option>)}
-            </select>
-          </Field>
           <Field label="Termin pembayaran">
             <select
               className={inputCls}
@@ -240,35 +173,45 @@ export function PurchaseOrderCreateDialog({
             <p className="rounded-md bg-slate-50 p-3 text-sm text-slate-500">Memuat jumlah barang yang dapat dipesan…</p>
           ) : availability.error ? null : rowsWithRemaining.length === 0 ? (
             <p className="rounded-md bg-slate-50 p-3 text-sm text-slate-500">Semua jumlah Permintaan sudah dialokasikan ke PO.</p>
-          ) : productSupplierOptions.length === 0 ? (
-            <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-800">Belum ada supplier aktif yang terhubung ke produk pada Permintaan ini.</p>
-          ) : supplierId === '' ? (
-            <p className="rounded-md bg-slate-50 p-3 text-sm text-slate-500">Pilih supplier untuk melihat produk yang dapat dipesan.</p>
-          ) : availableItems.length === 0 ? (
-            <p className="rounded-md bg-slate-50 p-3 text-sm text-slate-500">Tidak ada produk tersisa untuk supplier ini.</p>
           ) : (
-            <div className="max-h-72 space-y-2 overflow-auto">
-              {availableItems.map((item) => {
-                const line = lines[item.product_id] ?? { selected: false, qty: '', price: '' };
+            <div className="max-h-80 space-y-2 overflow-auto">
+              {rowsWithRemaining.map((item) => {
+                const line = lines[item.product_id] ?? { selected: false, qty: '', price: '', supplierId: '' };
+                const hasSupplier = item.suppliers.length > 0;
                 return (
-                  <div key={item.product_id} className="grid grid-cols-[auto_1fr_5.5rem_7rem] items-center gap-2 rounded-md border border-slate-200 p-2">
-                    <input type="checkbox" aria-label={`Pilih ${item.name}`} checked={line.selected} onChange={(event) => updateLine(item.product_id, { selected: event.target.checked })} />
+                  <div key={item.product_id} className="grid grid-cols-[auto_1fr] items-center gap-2 rounded-md border border-slate-200 p-2 sm:grid-cols-[auto_minmax(0,1fr)_11rem_5.5rem_7rem]">
+                    <input type="checkbox" aria-label={`Pilih ${item.name}`} disabled={!hasSupplier} checked={line.selected} onChange={(event) => updateLine(item.product_id, { selected: event.target.checked })} />
                     <div className="min-w-0 text-sm">
                       <div className="truncate font-medium">{item.name}</div>
                       <div className="text-xs text-slate-500">Maks. dapat dipesan: {formatQty(item.qty_available)} {item.unit_name}</div>
                     </div>
-                    <label className="text-xs text-slate-500">Jumlah
-                      <LocalDecimalInput className={`${inputCls} mt-1 px-2`} kind="quantity" required={line.selected} disabled={!line.selected} value={line.qty} onChange={(value) => updateLine(item.product_id, { qty: value })} aria-label={`Jumlah ${item.name}`} />
-                    </label>
-                    <label className="text-xs text-slate-500">Harga/unit
-                      <LocalDecimalInput className={`${inputCls} mt-1 px-2`} kind="price" required={line.selected} disabled={!line.selected} value={line.price} onChange={(value) => updateLine(item.product_id, { price: value })} aria-label={`Harga per unit ${item.name}`} />
-                    </label>
+                    <div className="col-span-2 grid grid-cols-[1fr_5.5rem_7rem] gap-2 sm:contents">
+                      <label className="text-xs text-slate-500">Supplier
+                        <select
+                          className={`${inputCls} mt-1 px-2`}
+                          required={line.selected}
+                          disabled={!line.selected || item.suppliers.length <= 1}
+                          value={line.supplierId}
+                          aria-label={`Supplier ${item.name}`}
+                          onChange={(event) => updateLine(item.product_id, { supplierId: event.target.value })}
+                        >
+                          {!hasSupplier && <option value="">Belum ada</option>}
+                          {item.suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.code} · {supplier.name}</option>)}
+                        </select>
+                      </label>
+                      <label className="text-xs text-slate-500">Jumlah
+                        <LocalDecimalInput className={`${inputCls} mt-1 px-2`} kind="quantity" required={line.selected} disabled={!line.selected} value={line.qty} onChange={(value) => updateLine(item.product_id, { qty: value })} aria-label={`Jumlah ${item.name}`} />
+                      </label>
+                      <label className="text-xs text-slate-500">Harga/unit
+                        <LocalDecimalInput className={`${inputCls} mt-1 px-2`} kind="price" required={line.selected} disabled={!line.selected} value={line.price} onChange={(value) => updateLine(item.product_id, { price: value })} aria-label={`Harga per unit ${item.name}`} />
+                      </label>
+                    </div>
                   </div>
                 );
               })}
             </div>
           )}
-          {unmappedItems.length > 0 && <p className="text-sm text-amber-800">Sebagian produk belum memiliki supplier aktif di master produk.</p>}
+          {unmappedItems.length > 0 && <p className="text-sm text-amber-800">Sebagian produk belum memiliki supplier aktif.</p>}
         </section>
 
         <section className="space-y-3 rounded-md border border-blue-200 bg-blue-50 p-3">
@@ -316,7 +259,7 @@ export function PurchaseOrderCreateDialog({
 
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
           <button type="button" disabled={create.isPending} onClick={onClose} className="rounded-md border border-slate-300 px-3 py-2 text-sm">Batal</button>
-          <button type="submit" disabled={create.isPending || availability.isLoading || availability.isFetching || availability.isError || ownerSetting.isLoading || ownerSetting.isError || !ownerSetting.data?.owner || supplierId === '' || bankAccountsQuery.isLoading || bankAccountsQuery.isError || !selectedBank || selectedLineCount === 0 || hasInvalidSelectedLine || (terms === 'top' && !/^[1-9]\d*$/.test(paymentTermDays))} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">
+          <button type="submit" disabled={create.isPending || availability.isLoading || availability.isFetching || availability.isError || ownerSetting.isLoading || ownerSetting.isError || !ownerSetting.data?.owner || bankAccountsQuery.isLoading || bankAccountsQuery.isError || !selectedBank || selectedLineCount === 0 || hasInvalidSelectedLine || (terms === 'top' && !/^[1-9]\d*$/.test(paymentTermDays))} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">
             {create.isPending ? 'Membuat PO…' : 'Lanjutkan'}
           </button>
         </div>

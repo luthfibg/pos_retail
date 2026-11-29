@@ -4,7 +4,7 @@ import type {
   FloatPolicies, FloatPolicyInput, FloatPolicyScope, OpeningBalanceResult, Paginated, ProductStock, StockCardMovement, Product, ProductInput, ProductStatus, Shift, ShiftStatus, Supplier, SupplierInput,
   PaymentMode, PostSaleResponse, Sale, SaleInput, SalePreview, SalePreviewInput, SaleSummary, DeferredPurchaseRequisitionItem,
   Discount, DiscountInput, DiscountTarget, DiscountUpdate, VatInput, VatSetting,
-  GoodsReceipt, GoodsReceiptAttachment, GoodsReceiptItemInput, GoodsReceiptLocation, GoodsReceiptSummary, InventoryExpiryMonitoring, InventoryFifoMonitoring, PurchaseOrder, PurchaseOrderInput, PurchaseOrderSummary,
+  GoodsReceipt, GoodsReceiptAttachment, GoodsReceiptItemInput, GoodsReceiptLocation, GoodsReceiptSummary, InventoryExpiryMonitoring, InventoryFifoMonitoring, PurchaseOrder, PurchaseOrderBatchInput, PurchaseOrderInput, PurchaseOrderSummary,
   PurchaseOrderRequisitionItem, PurchaseRequisition, PurchaseRequisitionInput, PurchaseRequisitionStatus, PurchaseRequisitionSummary,
   StockTransfer, StockTransferInput, StockTransferStatus, StockTransferSummary,
   DashboardReport, ProfitReport, FinancialReport, FinancialPurchaseOrder, BillingPeriod, Invoice, InvoiceSummary, InvoiceStatus,
@@ -424,6 +424,9 @@ export const purchaseOrderApi = {
   get: (id: number) => api<{ data: PurchaseOrder }>(`/purchase-orders/${id}`).then((r) => r.data),
   create: (input: PurchaseOrderInput) =>
     api<{ data: PurchaseOrder }>('/purchase-orders', { method: 'POST', body: input }).then((r) => r.data),
+  /** Satu PO per supplier, dibuat atomik dalam satu permintaan. */
+  createBatch: (input: PurchaseOrderBatchInput) =>
+    api<{ data: PurchaseOrder[] }>('/purchase-orders/batch', { method: 'POST', body: input }).then((r) => r.data),
   submit: (id: number) =>
     api<{ data: PurchaseOrder }>(`/purchase-orders/${id}/submit`, { method: 'POST' }).then((r) => r.data),
   confirm: (id: number, input: {
