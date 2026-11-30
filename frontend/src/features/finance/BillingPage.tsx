@@ -9,7 +9,7 @@ import { billingApi } from '@/lib/api/endpoints';
 import type { BillingPeriod, Invoice, InvoiceStatus } from '@/lib/api/types';
 import { formatDate, formatDateTime, formatMonthYear, formatRupiah } from '@/lib/format';
 import { AnnualReceivableReports } from './AnnualReceivableReports';
-import { buildPaymentInput, validatePayment, type PaymentValues } from './billingForm';
+import { buildPaymentInput, validatePayment, type PaymentValues } from '@/features/billing/billingForm';
 
 const INVOICE_STATUS_LABEL: Record<InvoiceStatus, string> = {
   draft: 'Draft',

@@ -1,6 +1,6 @@
 import type { Customer } from '@/lib/api/types';
 import { formatDate } from '@/lib/format';
-import { PAYMENT_STATUS } from './customerForm';
+import { PAYMENT_STATUS } from '@/features/customers/customerForm';
 
 const value = (text?: string | null) => text?.trim() || '—';
 

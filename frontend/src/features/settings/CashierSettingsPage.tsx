@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Field, inputCls } from '@/components/ui/Field';
-import { loadReceiptPaperSize, RECEIPT_PAPER_LABELS, saveReceiptPaperSize, type ThermalPaperSize } from './receiptPrintSettings';
+import { loadReceiptPaperSize, RECEIPT_PAPER_LABELS, saveReceiptPaperSize, type ThermalPaperSize } from '@/features/sales/receiptPrintSettings';
 
 export function CashierSettingsPage() {
   const [paperSize, setPaperSize] = useState<ThermalPaperSize>(() => loadReceiptPaperSize());

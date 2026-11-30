@@ -13,7 +13,7 @@ import { calculateVatBreakdown } from '@/lib/money';
 import {
   buildCreatePayload, buildUpdatePayload, emptyValues, normalizeDecimal, valuesFromProduct, validateProduct,
   normalizeScannedBarcode, type FormErrors, type ProductFormValues, type UpdatePayload,
-} from './productForm';
+} from '@/features/products/productForm';
 
 type Job =
   | { kind: 'create'; input: ReturnType<typeof buildCreatePayload> }

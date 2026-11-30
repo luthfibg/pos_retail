@@ -18,7 +18,7 @@ import type {
   SupplierReturn,
 } from '@/lib/api/types';
 import { formatDateTime, formatQty, formatRupiah } from '@/lib/format';
-import { availableReturnQty, buildSupplierReturnInput, validateSupplierReturn, type SupplierReturnLine } from './supplierReturnForm';
+import { availableReturnQty, buildSupplierReturnInput, validateSupplierReturn, type SupplierReturnLine } from '@/features/purchasing/supplierReturnForm';
 import { sharedActiveSuppliers } from '@/features/products/productForm';
 
 type InitialReturnProduct = ProductOption & { suppliers: ProductSupplier[] };

@@ -144,7 +144,7 @@ describe('urutan sidebar mengikuti urutan grup yang ditetapkan', () => {
     expect(sidebarFor(PERMISSIONS.Owner ?? [], undefined, ['Owner'])).toEqual([
       'Dashboard',
       'Permintaan Pembelian',
-      'Inventory > Stok Barang, Diskon, Retur Barang, Stok Opname, Pergerakan Stok',
+      'Inventory > Stok Barang, Diskon Barang, Retur Barang, Stok Opname, Pergerakan Stok',
       'Keuangan > Laporan Kasir Jaga, Laporan Keuangan',
       'Data Debitur',
       'Pengaturan',
@@ -155,7 +155,7 @@ describe('urutan sidebar mengikuti urutan grup yang ditetapkan', () => {
     expect(sidebarFor('all', true, ['Admin'])).toEqual([
       'Dashboard',
       'Permintaan Pembelian',
-      'Inventory > Stok Barang, Diskon, Retur Barang, Stok Opname, Pergerakan Stok',
+      'Inventory > Stok Barang, Diskon Barang, Retur Barang, Stok Opname, Pergerakan Stok',
       'Data struk penjualan',
       'Keuangan > Laporan Kasir Jaga, Setoran Masuk, Laporan Piutang, Laporan Keuangan',
       'Data Master > Kategori, Supplier, Data Debitur',

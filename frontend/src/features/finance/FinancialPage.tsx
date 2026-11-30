@@ -10,7 +10,7 @@ import { financialApi } from '@/lib/api/endpoints';
 import type { FinancialPurchaseOrder, FinancialReport } from '@/lib/api/types';
 import { formatRupiah } from '@/lib/format';
 import { formatPurchaseOrderPaymentTerms } from '@/features/purchasing/paymentTerms';
-import { currentMonthDateRange } from './financialPeriod';
+import { currentMonthDateRange } from '@/features/reports/financialPeriod';
 
 function todayWib(): string {
   return new Intl.DateTimeFormat('en-CA', {

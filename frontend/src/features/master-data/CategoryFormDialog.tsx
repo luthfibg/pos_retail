@@ -6,7 +6,7 @@ import type { Category } from '@/lib/api/types';
 import { Modal } from '@/components/ui/Modal';
 import { Field, inputCls } from '@/components/ui/Field';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
-import { descendantIds, flattenTree } from './tree';
+import { descendantIds, flattenTree } from '@/features/categories/tree';
 
 type Job =
   | { kind: 'create'; input: { name: string; parent_id?: number | null } }

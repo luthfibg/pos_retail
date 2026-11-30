@@ -11,7 +11,7 @@ import { ApiError } from '@/lib/api/client';
 import {
   buildReceiveDepositInput, validateDepositReason, validateReceiveDeposit,
   type DepositErrors, type DepositReceiveValues,
-} from './depositForm';
+} from '@/features/shifts/depositForm';
 
 const STATUS_LABEL: Record<DepositStatus, string> = {
   draft: 'Menunggu penerimaan',

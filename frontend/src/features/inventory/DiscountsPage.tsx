@@ -7,7 +7,7 @@ import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Pagination } from '@/components/ui/Pagination';
 import { formatDate, formatRupiah, toWibDate } from '@/lib/format';
 import { DiscountFormDialog } from './DiscountFormDialog';
-import { STATUS_CLS, STATUS_LABEL, TARGET_LABEL, describeValue } from './discountForm';
+import { STATUS_CLS, STATUS_LABEL, TARGET_LABEL, describeValue } from '@/features/pricing/discountForm';
 
 const TABS: { value: DiscountTarget | ''; label: string }[] = [
   { value: '', label: 'Semua' },
@@ -39,7 +39,7 @@ export function DiscountsPage({ embedded = false }: { embedded?: boolean } = {})
   return (
     <div className={pageClass(embedded)}>
       <div className="flex items-center justify-between">
-        <SettingsTitle embedded={embedded}>Diskon</SettingsTitle>
+        <SettingsTitle embedded={embedded}>Diskon Barang</SettingsTitle>
         <button type="button" onClick={() => setDialog({})} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white">Diskon baru</button>
       </div>
       <p className="max-w-2xl text-sm text-slate-600">

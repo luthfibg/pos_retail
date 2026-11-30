@@ -8,9 +8,9 @@ const StockMonitoring = lazy(() => import('./StockMonitoringSettingsPage').then(
 const PurchaseOrderOwner = lazy(() => import('./PurchaseOrderOwnerSettingsPage').then((module) => ({ default: module.PurchaseOrderOwnerSettingsPage })));
 const BankAccounts = lazy(() => import('./BankAccountsSettingsPage').then((module) => ({ default: module.BankAccountsSettingsPage })));
 const StockAuthority = lazy(() => import('./StockAuthoritySettingsPage').then((module) => ({ default: module.StockAuthoritySettingsPage })));
-const Vat = lazy(() => import('@/features/pricing/VatSettingsPage').then((module) => ({ default: module.VatSettingsPage })));
-const FloatPolicy = lazy(() => import('@/features/shifts/FloatPolicyPage').then((module) => ({ default: module.FloatPolicyPage })));
-const Users = lazy(() => import('@/features/users/UsersPage').then((module) => ({ default: module.UsersPage })));
+const Vat = lazy(() => import('@/features/settings/VatSettingsPage').then((module) => ({ default: module.VatSettingsPage })));
+const FloatPolicy = lazy(() => import('@/features/settings/FloatPolicyPage').then((module) => ({ default: module.FloatPolicyPage })));
+const Users = lazy(() => import('@/features/settings/UsersPage').then((module) => ({ default: module.UsersPage })));
 const ApprovalAuth = lazy(() => import('./ApprovalAuthSettingsPage').then((module) => ({ default: module.ApprovalAuthSettingsPage })));
 const Registers = lazy(() => import('./RegisterSettingsPage').then((module) => ({ default: module.RegisterSettingsPage })));
 const Opname = lazy(() => import('./OpnameSettingsPage').then((module) => ({ default: module.OpnameSettingsPage })));

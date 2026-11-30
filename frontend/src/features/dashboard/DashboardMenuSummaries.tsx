@@ -8,7 +8,7 @@ import { billingApi, inventoryApi, settingsApi, shiftApi, supplierReturnApi } fr
 import type { BillingPeriod, Movement, Shift } from '@/lib/api/types';
 import { formatQty, formatRupiah } from '@/lib/format';
 import { milliToQty } from '@/lib/money';
-import { summarizeCashierShifts, summarizeInventoryMovements, sumBillingPeriods } from './dashboardSummary';
+import { summarizeCashierShifts, summarizeInventoryMovements, sumBillingPeriods } from '@/features/reports/dashboardSummary';
 
 interface DashboardMenuSummariesProps {
   applied: { dateFrom: string; dateTo: string };

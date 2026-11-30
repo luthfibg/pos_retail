@@ -7,7 +7,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Field, inputCls } from '@/components/ui/Field';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { formatDate, formatQty } from '@/lib/format';
-import { buildVatInput, isVatDirty, validateVat, valuesFromVat, type VatErrors, type VatFormValues } from './vatForm';
+import { buildVatInput, isVatDirty, validateVat, valuesFromVat, type VatErrors, type VatFormValues } from '@/features/pricing/vatForm';
 
 export function VatSettingsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const qc = useQueryClient();

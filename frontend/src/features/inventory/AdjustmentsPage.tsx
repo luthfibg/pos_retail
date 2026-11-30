@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Field, inputCls } from '@/components/ui/Field';
-import { ProductPicker } from '@/features/products/ProductPicker';
+import { ProductPicker } from '@/features/inventory/ProductPicker';
 import { ApiError } from '@/lib/api/client';
 import { adjustmentApi } from '@/lib/api/endpoints';
 import type {

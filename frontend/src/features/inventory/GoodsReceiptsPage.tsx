@@ -10,7 +10,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { goodsReceiptApi, productApi, purchaseOrderApi } from '@/lib/api/endpoints';
 import type { GoodsReceipt, PurchaseOrderItem } from '@/lib/api/types';
 import { formatDate, formatDateTime, formatQty, formatRupiah } from '@/lib/format';
-import { buildGoodsReceiptItems, validateGoodsReceiptLines, type GoodsReceiptLineErrors, type GoodsReceiptLineForm, type GoodsReceiptLineErrorMap } from './goodsReceiptForm';
+import { buildGoodsReceiptItems, validateGoodsReceiptLines, type GoodsReceiptLineErrors, type GoodsReceiptLineForm, type GoodsReceiptLineErrorMap } from '@/features/purchasing/goodsReceiptForm';
 
 function todayWib(): string {
   return new Intl.DateTimeFormat('en-CA', {

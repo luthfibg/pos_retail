@@ -5,7 +5,7 @@ import type { Category } from '@/lib/api/types';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { ActiveBadge } from '@/components/ui/ActiveBadge';
 import { CategoryFormDialog } from './CategoryFormDialog';
-import { flattenTree } from './tree';
+import { flattenTree } from '@/features/categories/tree';
 
 export function CategoriesPage() {
   const [showInactive, setShowInactive] = useState(true);

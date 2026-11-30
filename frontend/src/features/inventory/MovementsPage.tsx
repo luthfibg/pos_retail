@@ -7,7 +7,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Pagination } from '@/components/ui/Pagination';
 import { inputCls } from '@/components/ui/Field';
-import { ProductPicker } from '@/features/products/ProductPicker';
+import { ProductPicker } from '@/features/inventory/ProductPicker';
 import { formatDate, formatDateTime, formatQty, formatRupiah } from '@/lib/format';
 import { MOVEMENT_LABEL, RECONCILIATION_LABEL, bucketLabel, directionOf } from './movementLabels';
 

@@ -13,7 +13,7 @@ import {
   valuesFromFloatPolicy,
   type FloatPolicyErrors,
   type FloatPolicyFormValues,
-} from './floatPolicyForm';
+} from '@/features/shifts/floatPolicyForm';
 
 export function FloatPolicyPage({ embedded = false }: { embedded?: boolean } = {}) {
   const qc = useQueryClient();

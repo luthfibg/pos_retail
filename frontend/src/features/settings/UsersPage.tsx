@@ -9,7 +9,7 @@ import { ApiError } from '@/lib/api/client';
 import type { ManagedRole, ManagedUser } from '@/lib/api/types';
 import { formatDateTime } from '@/lib/format';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { buildCreateUser, buildUpdateUser, emptyUserForm, validateUserForm, type UserFormErrors, type UserFormValues } from './userForm';
+import { buildCreateUser, buildUpdateUser, emptyUserForm, validateUserForm, type UserFormErrors, type UserFormValues } from '@/features/users/userForm';
 import { displayRole, displayRoleDescription } from '@/features/settings/roleLabel';
 
 type UserStatus = 'active' | 'inactive' | '';

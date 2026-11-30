@@ -6,7 +6,7 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { inputCls } from '@/components/ui/Field';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { formatRupiah } from '@/lib/format';
-import { CreditStateBadge } from '@/features/customers/CustomerBadges';
+import { CreditStateBadge } from '@/features/master-data/CustomerBadges';
 import { CREDIT_HINT } from '@/features/customers/creditState';
 
 interface Props {

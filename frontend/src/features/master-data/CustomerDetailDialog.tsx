@@ -9,9 +9,9 @@ import { Field, inputCls } from '@/components/ui/Field';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { formatDate, formatDateTime, formatRupiah } from '@/lib/format';
 import { CreditStateBadge } from './CustomerBadges';
-import { CREDIT_HINT } from './creditState';
+import { CREDIT_HINT } from '@/features/customers/creditState';
 import { CustomerFormDialog } from './CustomerFormDialog';
-import { validateMoney } from './customerForm';
+import { validateMoney } from '@/features/customers/customerForm';
 import { normalizeDecimal } from '@/features/products/productForm';
 
 type Props = {

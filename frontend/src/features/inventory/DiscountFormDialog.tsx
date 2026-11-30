@@ -6,13 +6,13 @@ import type { Discount, DiscountTarget, DiscountType } from '@/lib/api/types';
 import { Modal } from '@/components/ui/Modal';
 import { Field, inputCls } from '@/components/ui/Field';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
-import { ProductPicker } from '@/features/products/ProductPicker';
+import { ProductPicker } from '@/features/inventory/ProductPicker';
 import type { ProductOption } from '@/features/inventory/openingForm';
 import { flattenTree } from '@/features/categories/tree';
 import {
   TARGET_LABEL, TYPE_LABEL, buildDiscountCreate, buildDiscountUpdate, emptyDiscount, validateDiscount, valuesFromDiscount,
   type DiscountErrors, type DiscountFormValues,
-} from './discountForm';
+} from '@/features/pricing/discountForm';
 
 interface Props {
   /** undefined = diskon baru */

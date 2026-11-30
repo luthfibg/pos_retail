@@ -12,7 +12,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import type { Product } from '@/lib/api/types';
 import { ProductFormDialog } from './ProductFormDialog';
 import { ProductStockDialog } from '@/features/inventory/ProductStockDialog';
-import { sharedActiveSuppliers } from './productForm';
+import { sharedActiveSuppliers } from '@/features/products/productForm';
 
 const STATUS_LABEL: Record<ProductStatus, string> = {
   active: 'Aktif',

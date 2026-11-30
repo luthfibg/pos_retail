@@ -5,7 +5,7 @@ import { Field, inputCls } from '@/components/ui/Field';
 import { LocalDecimalInput } from '@/components/ui/LocalDecimalInput';
 import { Modal } from '@/components/ui/Modal';
 import { Pagination } from '@/components/ui/Pagination';
-import { ProductPicker } from '@/features/products/ProductPicker';
+import { ProductPicker } from '@/features/inventory/ProductPicker';
 import { goodsReceiptApi, inventoryApi } from '@/lib/api/endpoints';
 import type { StockTransfer, StockTransferStatus } from '@/lib/api/types';
 import { formatDate, formatDateTime, formatQty } from '@/lib/format';

@@ -7,7 +7,7 @@ import { Modal } from '@/components/ui/Modal';
 import { inputCls } from '@/components/ui/Field';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { LocalDecimalInput } from '@/components/ui/LocalDecimalInput';
-import { ProductPicker } from '@/features/products/ProductPicker';
+import { ProductPicker } from '@/features/inventory/ProductPicker';
 import {
   buildOpeningPayload, isBlank, mapServerErrors, newRow, validateOpening,
   type OpeningErrors, type OpeningRow,

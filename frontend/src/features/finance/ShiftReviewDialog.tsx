@@ -5,8 +5,8 @@ import type { Shift } from '@/lib/api/types';
 import { Modal } from '@/components/ui/Modal';
 import { Field, inputCls } from '@/components/ui/Field';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
-import { ShiftFigures, ShiftStatusBadge } from './ShiftParts';
-import { varianceKind } from './shiftLogic';
+import { ShiftFigures, ShiftStatusBadge } from '@/features/shifts/ShiftParts';
+import { varianceKind } from '@/features/shifts/shiftLogic';
 
 export function ShiftReviewDialog({ shift: initial, onClose }: { shift: Shift; onClose: () => void }) {
   const qc = useQueryClient();

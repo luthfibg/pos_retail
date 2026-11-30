@@ -10,7 +10,7 @@ import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import {
   buildCustomerCreate, buildCustomerUpdate, emptyCustomer, PAYMENT_STATUS, validateCustomer, valuesFromCustomer,
   type CustomerErrors, type CustomerFormValues,
-} from './customerForm';
+} from '@/features/customers/customerForm';
 
 type Props = {
   customer?: Customer;

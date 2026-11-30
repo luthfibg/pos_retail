@@ -6,7 +6,7 @@ import { Field, inputCls } from '@/components/ui/Field';
 import { LocalDecimalInput } from '@/components/ui/LocalDecimalInput';
 import { Modal } from '@/components/ui/Modal';
 import { Pagination } from '@/components/ui/Pagination';
-import { ProductPicker } from '@/features/products/ProductPicker';
+import { ProductPicker } from '@/features/inventory/ProductPicker';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { purchaseRequisitionApi } from '@/lib/api/endpoints';
 import type { PurchaseRequisition, PurchaseRequisitionStatus } from '@/lib/api/types';

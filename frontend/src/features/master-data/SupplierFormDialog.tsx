@@ -10,7 +10,7 @@ import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import {
   buildSupplierCreate, buildSupplierUpdate, emptySupplier, validateSupplier, valuesFromSupplier,
   type SupplierErrors, type SupplierFormValues, type SupplierUpdate,
-} from './supplierForm';
+} from '@/features/suppliers/supplierForm';
 
 type Job =
   | { kind: 'create'; input: ReturnType<typeof buildSupplierCreate> }

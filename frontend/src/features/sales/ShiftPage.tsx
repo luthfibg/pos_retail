@@ -9,9 +9,9 @@ import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { validateMoney } from '@/features/customers/customerForm';
 import { normalizeDecimal } from '@/features/products/productForm';
 import { centsToMoney, moneyToCents } from '@/lib/money';
-import { ShiftFigures, ShiftStatusBadge } from './ShiftParts';
+import { ShiftFigures, ShiftStatusBadge } from '@/features/shifts/ShiftParts';
 import { formatRupiah } from '@/lib/format';
-import { canOpenNextShift } from './shiftLogic';
+import { canOpenNextShift } from '@/features/shifts/shiftLogic';
 
 const DEPOSIT_STATUS_LABEL: Record<DepositStatus, string> = {
   draft: 'Draft — belum diserahkan',

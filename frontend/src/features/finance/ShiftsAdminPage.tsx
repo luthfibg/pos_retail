@@ -6,9 +6,9 @@ import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Pagination } from '@/components/ui/Pagination';
 import { inputCls } from '@/components/ui/Field';
 import { formatDateTime, formatRupiah } from '@/lib/format';
-import { ShiftStatusBadge, VarianceText } from './ShiftParts';
+import { ShiftStatusBadge, VarianceText } from '@/features/shifts/ShiftParts';
 import { ShiftReviewDialog } from './ShiftReviewDialog';
-import { SHIFT_STATUS_LABEL } from './shiftLogic';
+import { SHIFT_STATUS_LABEL } from '@/features/shifts/shiftLogic';
 
 export function ShiftsAdminPage() {
   const [status, setStatus] = useState<ShiftStatus | ''>('');
