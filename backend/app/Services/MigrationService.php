@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Support\Decimal;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -36,10 +37,22 @@ class MigrationService
             'accessible' => $accessible,
             'started_at' => $accessible ? $migration?->started_at : null,
             'completed_at' => $accessible ? $migration?->completed_at : null,
-            'stages' => array_map(
-                static fn (array $stage): array => $stage + ['state' => 'empty'],
-                self::STAGES,
-            ),
+            'stages' => array_map(static function (array $stage) use ($migration): array {
+                if ($stage['key'] !== 'cash') {
+                    return $stage + ['state' => 'empty'];
+                }
+
+                $amount = $migration?->cash_amount;
+
+                return $stage + [
+                    'state' => $amount === null
+                        ? 'empty'
+                        : ($migration->cash_confirmed_at === null ? 'draft' : 'confirmed'),
+                    'amount' => $amount === null ? null : Decimal::moneyString(Decimal::money((string) $amount)),
+                    'note' => $migration?->cash_note,
+                    'confirmed_at' => $migration?->cash_confirmed_at,
+                ];
+            }, self::STAGES),
             'can_complete' => false,
             'blockers' => [],
         ];

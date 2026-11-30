@@ -30,6 +30,8 @@ import type {
   OpnameFrequentVariance,
   OpnameLastStatus,
   MigrationStatus,
+  MigrationCashInput,
+  MigrationStage,
 } from './types';
 
 export const authApi = {
@@ -42,6 +44,10 @@ export const authApi = {
 export const migrationApi = {
   status: () => api<{ data: MigrationStatus }>('/migration/status').then((r) => r.data),
   start: () => api<{ data: MigrationStatus }>('/migration/start', { method: 'POST' }).then((r) => r.data),
+  saveCash: (input: MigrationCashInput) =>
+    api<{ data: MigrationStage }>('/migration/cash', { method: 'PUT', body: input }).then((r) => r.data),
+  confirmCash: () =>
+    api<{ data: MigrationStage }>('/migration/cash/confirm', { method: 'POST' }).then((r) => r.data),
 };
 
 export const storeSettingsApi = {

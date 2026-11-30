@@ -727,7 +727,8 @@ const ADMIN_SECTIONS: GuideSection[] = [
         kind: 'steps',
         items: [
           'Klik Mulai Migrasi.',
-          'Isi tab Saldo Awal, Stok Awal, lalu Resume.',
+          'Isi Saldo Kas Besar, simpan, lalu tandai tahap selesai. Masukkan 0 bila tidak ada saldo awal.',
+          'Tahap Stok Awal dan Resume menyusul.',
           'Data diposting saat klik Selesaikan Migrasi.',
         ],
       },

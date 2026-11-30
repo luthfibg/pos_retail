@@ -9,6 +9,14 @@ export interface MigrationStage {
   key: MigrationStageKey;
   label: string;
   state: MigrationStageState;
+  amount?: Decimal | null;
+  note?: string | null;
+  confirmed_at?: string | null;
+}
+
+export interface MigrationCashInput {
+  amount: Decimal;
+  note: string | null;
 }
 
 export interface MigrationStatus {

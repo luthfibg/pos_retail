@@ -8,6 +8,7 @@ use Carbon\Carbon;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use LogicException;
 
 class FinancialService
 {
@@ -30,6 +31,7 @@ class FinancialService
 
         $cashTotals = DB::table('fund_ledger_entries')
             ->where('fund_account_id', $fundId)
+            ->where('entry_type', '!=', 'opening_balance')
             ->whereBetween('occurred_at', [$start, $end])
             ->selectRaw('coalesce(sum(case when amount > 0 then amount else 0 end), 0) as cash_in')
             ->selectRaw('coalesce(sum(case when amount < 0 then -amount else 0 end), 0) as cash_out')
@@ -82,6 +84,86 @@ class FinancialService
             ],
             'supplier_payments' => Decimal::moneyString($supplierPayments),
         ];
+    }
+
+    public function postOpeningCash(
+        User $actor,
+        int $storeId,
+        string $amount,
+        string $cutoverDate,
+        int $migrationId,
+        ?string $note,
+    ): ?int {
+        if (DB::transactionLevel() === 0) {
+            throw new LogicException('Opening cash must be posted inside the caller transaction.');
+        }
+
+        $amountCents = Decimal::money($amount);
+        $maxAmountCents = Decimal::money('999999999999');
+        if ($amountCents < 0 || $amountCents > $maxAmountCents) {
+            throw ValidationException::withMessages([
+                'amount' => ['Nominal harus antara Rp0 dan Rp999.999.999.999,00.'],
+            ]);
+        }
+
+        $migration = DB::table('data_migrations')
+            ->where('id', $migrationId)
+            ->where('store_id', $storeId)
+            ->lockForUpdate()
+            ->first();
+        if ($migration === null) {
+            throw ValidationException::withMessages([
+                'status' => ['Catatan migrasi toko tidak ditemukan.'],
+            ])->status(409);
+        }
+
+        $funds = DB::table('fund_accounts')
+            ->where('store_id', $storeId)
+            ->where('type', 'main_cash')
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id']);
+        if ($funds->count() !== 1) {
+            throw ValidationException::withMessages([
+                'fund_account' => ['Toko harus memiliki tepat satu akun Kas Besar aktif.'],
+            ])->status(409);
+        }
+
+        $alreadyPosted = DB::table('fund_ledger_entries as ledger')
+            ->join('fund_accounts as fund', 'fund.id', '=', 'ledger.fund_account_id')
+            ->where('fund.store_id', $storeId)
+            ->where('fund.type', 'main_cash')
+            ->where('ledger.entry_type', 'opening_balance')
+            ->exists();
+        if ($alreadyPosted) {
+            throw ValidationException::withMessages([
+                'status' => ['Saldo awal Kas Besar toko ini sudah pernah diposting.'],
+            ])->status(409);
+        }
+
+        if ($amountCents === 0) {
+            return null;
+        }
+
+        $cutover = Carbon::createFromFormat('!Y-m-d', $cutoverDate, 'Asia/Jakarta');
+        if ($cutover === false || $cutover->format('Y-m-d') !== $cutoverDate) {
+            throw ValidationException::withMessages([
+                'cutover_date' => ['Tanggal cutover tidak valid.'],
+            ]);
+        }
+        $occurredAt = $cutover->startOfDay()->subSecond()->utc()->format('Y-m-d H:i:s.v');
+
+        return (int) DB::table('fund_ledger_entries')->insertGetId([
+            'fund_account_id' => $funds->first()->id,
+            'entry_type' => 'opening_balance',
+            'amount' => Decimal::moneyString($amountCents),
+            'ref_type' => 'data_migration',
+            'ref_id' => $migrationId,
+            'occurred_at' => $occurredAt,
+            'created_by' => (int) $actor->getKey(),
+            'note' => $note,
+        ]);
     }
 
     /** @return LengthAwarePaginator<array<string, mixed>> */

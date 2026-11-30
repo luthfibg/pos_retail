@@ -149,9 +149,13 @@ Hak akses UI menggunakan permission dan tidak bergantung pada nama role sehingga
 
 ### Migrasi Data — Handoff 00 / Handoff #1
 
-Fondasi backend/frontend tersedia sebagai jalur fitur terpisah dari tahapan Paket 1: status migrasi per toko, izin dan menu tunggal, status/start API, audit awal, penangguhan PR otomatis selama migrasi, serta kerangka tab Saldo Awal, Stok Awal, dan Resume. Migration tambahan membackfill permission Admin/Owner pada toko existing saat `php artisan migrate`, jadi tidak perlu seeder manual. Ketiga tahap masih kosong; belum ada impor kas/stok, penyelesaian, atau penghapusan. Handoff #2–#5 belum dimulai dan keputusan piutang dari Handoff #4 belum diterapkan.
+Fondasi backend/frontend tersedia sebagai jalur fitur terpisah dari tahapan Paket 1: status migrasi per toko, izin dan menu tunggal, status/start API, audit awal, penangguhan PR otomatis selama migrasi, serta tab Saldo Awal, Stok Awal, dan Resume. Migration tambahan membackfill permission Admin/Owner pada toko existing saat `php artisan migrate`, jadi tidak perlu seeder manual. Handoff #1 menyediakan kerangka; Handoff #2 mengimplementasikan tahap saldo Kas Besar. Stok, resume, penyelesaian, dan penghapusan belum termasuk. Handoff #3–#5 belum dikerjakan dan keputusan piutang dari Handoff #4 belum diterapkan.
 
-Validasi: `MigrationFoundationTest` 7/41 assertions, `RbacTest` 7/15, `SeederTest` 3/21, dan Pint terkait lulus; `npm run typecheck`, `npm test` 285/42, build produksi, serta pemeriksaan ikon lulus. Build tetap memberi peringatan chunk utama 591.91 kB. Uji klik browser belum dilakukan.
+### Migrasi Data — Handoff #2: Saldo Awal Kas Besar
+
+Admin dapat menyimpan draft saldo Kas Besar, mengonfirmasi nilai termasuk Rp0, dan membuka kembali tahap terkonfirmasi untuk mengubahnya. API dan status tahap mengembalikan nominal, catatan, serta waktu konfirmasi; audit mencatat simpan/konfirmasi. Migration 000102 telah diterapkan. `FinancialService::postOpeningCash()` siap untuk transaksi penyelesaian mendatang (belum dipanggil pada Handoff #2), menolak posting ganda/akun kas tidak valid dan tidak menulis ledger untuk saldo nol. Laporan tidak menghitung entri saldo awal sebagai kas masuk/keluar tetapi tetap memperhitungkan saldo awal/akhir.
+
+Validasi: `MigrationCashTest` 8/68, `FinancialTest` 5/46, `MigrationFoundationTest` 7/41, `RbacTest` 7/15, `SeederTest` 3/21, dan Pint terkait lulus; `npm run typecheck`, `npm test` 288/43, dan build produksi lulus. Build memberi peringatan chunk utama lebih dari 500 kB. Uji klik browser belum dilakukan.
 
 ---
 
