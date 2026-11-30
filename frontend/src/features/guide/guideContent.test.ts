@@ -30,7 +30,7 @@ function visiblePaths(role: string): string[] {
   const menus = { show_opening_balance: true, show_stock_transfer: true };
   const everything = role === 'Admin';
   const can = (permission: string) => everything || KASIR_PERMISSIONS.has(permission);
-  return getVisibleNavGroups(can, everything, menus, [role])
+  return getVisibleNavGroups(can, everything, menus, [role], everything)
     .flatMap((group) => group.items.map((item) => item.to))
     .filter((path) => path !== '/guide');
 }

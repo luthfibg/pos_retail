@@ -1,6 +1,26 @@
 /** Uang dan qty dari API adalah STRING desimal ("3500.00", "12.500"). Jangan diubah jadi float untuk perhitungan. */
 export type Decimal = string;
 
+export type MigrationStatusCode = 'not_started' | 'in_progress' | 'completed' | 'removed';
+export type MigrationStageKey = 'cash' | 'stock' | 'summary';
+export type MigrationStageState = 'empty' | 'draft' | 'confirmed';
+
+export interface MigrationStage {
+  key: MigrationStageKey;
+  label: string;
+  state: MigrationStageState;
+}
+
+export interface MigrationStatus {
+  status: MigrationStatusCode;
+  accessible: boolean;
+  started_at: string | null;
+  completed_at: string | null;
+  stages: MigrationStage[];
+  can_complete: boolean;
+  blockers: string[];
+}
+
 export interface Paginated<T> {
   data: T[];
   current_page: number;

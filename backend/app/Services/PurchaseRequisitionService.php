@@ -31,6 +31,7 @@ class PurchaseRequisitionService
     public function __construct(
         private AuditLogger $audit,
         private NumberSequence $sequences,
+        private MigrationGate $migrationGate,
         private PermissionResolver $permissions,
         private ReauthService $reauth,
         private NotificationService $notifications,
@@ -404,6 +405,10 @@ class PurchaseRequisitionService
      */
     public function synchronizeAutomatic(User $actor, int $storeId, ?array $productIds = null): ?array
     {
+        if ($this->migrationGate->isInProgress($storeId)) {
+            return null;
+        }
+
         $id = DB::transaction(function () use ($actor, $storeId, $productIds) {
             DB::table('settings')->insertOrIgnore([
                 'store_id' => $storeId,

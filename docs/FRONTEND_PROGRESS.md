@@ -52,6 +52,7 @@ Test otomatis hanya mencakup **logika murni** (validasi, penyusun payload, aritm
 | `/categories` | Kategori (pohon) | `category.manage` | HANDOFF 6 | ✅ | |
 | `/suppliers` | Supplier | `supplier.manage` | HANDOFF 6 | ✅ | |
 | `/customers` | Data Debitur: daftar aktif/arsip, pendaftaran resmi khusus Admin, detail profil, cetak bukti satu baris tanda tangan, batas kredit, riwayat batas | `customer.select` | 2 | 🟡 | Profil lengkap dan pengarsipan mempertahankan histori transaksi/tagihan. PII hanya dikirim untuk detail Admin; form Kasir tidak tersedia. Tes tidak dijalankan; menunggu verifikasi pengguna |
+| `/migration` | **Migrasi Data**: grup tunggal; tab Saldo Awal, Stok Awal, dan Resume; mulai migrasi dan arahkan ke tahap pertama yang belum dikonfirmasi | `migration.manage` + akses toko | Handoff 00 / #1 | 🟡 | Permission untuk toko existing dibackfill oleh migration; bila halaman sudah terbuka sebelum migration diterapkan, muat ulang. Kerangka tahap belum menerima data kas/stok atau menyelesaikan/menghapus migrasi. Handoff #2–#5 belum dikerjakan |
 | `/inventory/opening` | Stok Eksisting Toko (Admin) | `inventory.adjust.approve` | 1 | ✅ | Menu tampil bila sebelumnya sudah diaktifkan; pengaturan tampil/sembunyi menu stok dihapus dari Pengaturan |
 | `/inventory/movements` | Riwayat Stok | `inventory.view` | 1 | ✅ | |
 | `/inventory/transfers` | Transfer antar lokasi/posisi: Draft, detail, posting, pembatalan | `stock_transfer.create` | 1 | 🟡 | Menu tampil bila sebelumnya sudah diaktifkan; pengaturan tampil/sembunyi menu stok dihapus dari Pengaturan. Implementasi awal tersedia; katalog posisi rak belum tersedia di API sehingga ID posisi tujuan diisi opsional; menunggu uji klik |
@@ -98,6 +99,7 @@ Test otomatis hanya mencakup **logika murni** (validasi, penyusun payload, aritm
 | `components/layout/nav.ts` | Satu sumber menu + izin; `AppLayout` menyaring per izin |
 | `components/ui/*` | `Modal`, `Field`, `ErrorNotice`, `Pagination`, badge status |
 | `features/auth/*` | `AuthProvider` (`can(permission)`), guard rute |
+| `features/migration/*` | Status migrasi, kerangka tab/tahap, navigasi ke tahap pertama yang belum selesai, dan persetujuan Owner bersama |
 | `features/sales/cartLogic.ts` | Keranjang, validasi, penyusun payload penjualan, pemeta error 422, kunci idempotensi |
 
 ## 3. Gerbang kualitas
@@ -116,8 +118,9 @@ Test otomatis hanya mencakup **logika murni** (validasi, penyusun payload, aritm
 | Adjustment & Opname | `adjustmentForm` | 4 | 🟡 test dijalankan agent; belum dikonfirmasi pengguna |
 | Transfer stok | `transferForm` | 5 | 🟡 test dijalankan agent; belum dikonfirmasi pengguna |
 | Diskon dan PPN | `discountForm`, `vatForm` (+ 2 test `toWibDate` di `format`) | 12 · 9 | ✅ |
+| Migrasi Data | `migrationState`, `nav`, `nav.roles`, `navIcons`, `guideContent` | 2 + tes navigasi/panduan terkait | 🟡 kerangka lulus test; belum ada alur impor data |
 
-Pada 28 Okt 2026, setelah tahap Manajemen Pengguna, `npm run typecheck`, `npm test` (**161 lulus, 27 berkas**) dan `npm run build` lulus; backend terakhir **238 test (2.129 assertions)**. Test otomatis frontend mencakup logika murni; komponen React tetap perlu verifikasi manual. Pengguna mengonfirmasi filter Dashboard menampilkan data yang benar dan uji klik Tagihan HRD berjalan lancar, selain alur kas masuk/keluar nonpenjualan, Draft setoran parsial, dan Riwayat Penjualan. Manajemen Pengguna, penerimaan barang, alur Admin PR/PO, Adjustment & Opname, Transfer Stok, dan lampiran penerimaan menunggu uji klik.
+Pada 30 Nov 2026, `npm run typecheck`, `npm test` (**285 lulus, 42 berkas**) dan `npm run build` lulus; build masih memberi peringatan chunk utama >500 kB. Test otomatis frontend mencakup logika murni; komponen React tetap perlu verifikasi manual. Fondasi Migrasi Data lulus test, tetapi belum menerima data kas/stok atau menyelesaikan/menghapus migrasi; Handoff #2–#5 belum dikerjakan. Uji klik fitur yang masih bertanda 🟡 tetap diperlukan.
 
 ## 4. Celah dan catatan yang diketahui
 
@@ -156,6 +159,7 @@ Lihat `FRONTEND_REQUESTS.md`. **FR-01** pratinjau penjualan sudah diintegrasikan
 
 ## Riwayat
 
+- **2026-11-30** — **Fondasi Migrasi Data (Handoff 00 / #1):** grup sidebar tunggal dan gate akses berbasis izin/status toko; tab Saldo Awal, Stok Awal, Resume; pengalihan ke tahap pertama belum selesai; klien API; panduan Admin; ekstraksi komponen Persetujuan Owner bersama yang tetap dipakai dialog PO. Permission untuk toko existing kini dibackfill otomatis lewat migration backend. Kerangka tahap belum mengimpor data. `npm run typecheck`, `npm test` (285/42), build, dan ikon sidebar lulus; build memberi peringatan chunk utama 591.91 kB. Uji klik belum dilakukan.
 - **2026-11-29** — **Form Buat PO** menampilkan semua produk Permintaan langsung, tiap baris dengan select supplier (default: supplier pertama dari relasi produk; nonaktif bila hanya satu pilihan; produk tanpa supplier aktif tidak dapat dicentang). Select supplier global dan pratinjau pengelompokan tidak ada; termin, tanggal, rekening, dan persetujuan Owner satu set untuk semua PO. Satu pengiriman memanggil `POST /api/purchase-orders/batch`; bila hasilnya lebih dari satu PO, papan pindah ke tab Cetak Dokumen dengan pemberitahuan. Tombol di daftar Permintaan (tab Buat Pemesanan) berlabel **Buat Semua PO** bila `po_supplier_count` > 1, selain itu **Buat PO**; tombol **Lanjutkan** di form tidak berubah. Panduan Admin (`guideContent.ts`) diperbarui. Berkas: `PurchaseOrderDialogs.tsx`, `purchaseOrderBatch.ts`, `PurchaseBoardPage.tsx`, `purchaseFlow.ts`. Test baru `purchaseOrderBatch.test.ts` dan `createPoLabel` di `purchaseFlow.test.ts` 🟡 belum dijalankan (agent tanpa node_modules/jaringan); jalankan `npm run typecheck` dan `npm test`. Catatan: pengaturan "mode pemilihan supplier PO" tidak lagi memengaruhi form ini.
 - **2026-11-28** — Halaman **Setoran Masuk** menampilkan hanya dua kelompok status: **Menunggu penerimaan** (`submitted`) dan **Sudah diterima** (`received`, termasuk setoran yang memiliki selisih atau sudah dikoreksi). Selisih dan koreksinya tetap tercatat di detail/audit, bukan sebagai status tambahan. `npm run typecheck` masih melaporkan error lama `formatDate` tidak digunakan pada `DashboardPage.tsx`; tes deposit terarah lulus.
 - **2026-11-29** — **Ikon sidebar**: satu ikon Hugeicons per grup (`navIcons.ts`, `NavIcon.tsx`), dirender di `AppLayout`. Butuh `npm install @hugeicons/react @hugeicons/core-free-icons`; nama ikon diverifikasi dengan `node scripts/check-nav-icons.mjs`. `navIcons.test.ts` memastikan setiap grup di `nav.ts` punya ikon.

@@ -9,6 +9,7 @@ import type { ApprovalAuthMode, PurchaseOrder, PurchaseOrderPaymentTerms, Purcha
 import { formatDateTime, formatQty, formatRupiah } from '@/lib/format';
 import { centsToMoney, lineCents, moneyToCents, qtyToMilli } from '@/lib/money';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { OwnerApprovalFields } from '@/features/migration/OwnerApprovalFields';
 import { PurchaseStageTracker } from './PurchaseStageTracker';
 import { isPoPrintable, poStage } from './purchaseFlow';
 import { PURCHASE_ORDER_PAYMENT_TERMS_LABEL } from './paymentTerms';
@@ -232,30 +233,14 @@ export function PurchaseOrderCreateDialog({
           {bankAccountsQuery.data && bankAccounts.length === 0 && <p className="text-xs text-amber-800">Belum ada rekening aktif.</p>}
         </section>
 
-        <section className="space-y-3 rounded-md border border-amber-300 bg-amber-50 p-3">
-          <div>
-            <h3 className="text-sm font-semibold">Persetujuan Owner</h3>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Nama Owner">
-              <input
-                className={inputCls}
-                readOnly
-                value={ownerSetting.data?.owner?.name ?? ''}
-                placeholder={ownerSetting.isLoading ? 'Memuat nama Owner…' : 'Atur akun Owner di Pengaturan'}
-              />
-            </Field>
-            {approvalMode !== 'key' && <Field label="Password Owner">
-              <input className={inputCls} type="password" autoComplete="current-password" required value={credentials.approver_password} onChange={(event) => setCredentials({ ...credentials, approver_password: event.target.value })} />
-            </Field>}
-            {approvalMode !== 'password' && <Field label="Kunci otorisasi Owner">
-              <input className={inputCls} type="password" autoComplete="off" required value={credentials.approver_key} onChange={(event) => setCredentials({ ...credentials, approver_key: event.target.value })} />
-            </Field>}
-          </div>
-          {ownerSetting.data && !ownerSetting.data.owner && (
-            <p className="text-sm text-amber-800">Pilih akun Owner yang berwenang di Pengaturan.</p>
-          )}
-        </section>
+        <OwnerApprovalFields
+          mode={approvalMode}
+          ownerName={ownerSetting.data?.owner?.name}
+          ownerLoading={ownerSetting.isLoading}
+          ownerConfigured={ownerSetting.data ? Boolean(ownerSetting.data.owner) : undefined}
+          credentials={credentials}
+          onChange={(field, value) => setCredentials((current) => ({ ...current, [field]: value }))}
+        />
 
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
           <button type="button" disabled={create.isPending} onClick={onClose} className="rounded-md border border-slate-300 px-3 py-2 text-sm">Batal</button>

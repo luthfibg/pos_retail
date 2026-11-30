@@ -27,8 +27,9 @@ export interface NavGroup {
  *  4. Penjualan      buka kasir jaga -> jual di kasir -> koreksi/cetak ulang struk
  *  5. Keuangan       periksa kasir jaga -> terima setoran -> tagih HRD
  *  6. Data Master    kategori -> supplier -> debitur
- *  7. Pengaturan     satu layar untuk semua konfigurasi
- *  8. Panduan        panduan pengguna per role (hanya role yang sudah punya panduan; lihat features/guide)
+ *  7. Migrasi Data   jalur khusus untuk menerima data toko yang sedang berjalan
+ *  8. Pengaturan     satu layar untuk semua konfigurasi
+ *  9. Panduan        panduan pengguna per role (hanya role yang sudah punya panduan; lihat features/guide)
  *
  * Item disaring berdasarkan permission dan batas role dari /auth/me, jadi setiap role hanya melihat menunya sendiri.
  * Urutan di dalam grup juga mengikuti alur.
@@ -93,6 +94,10 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: 'Migrasi Data',
+    items: [{ to: '/migration', label: 'Migrasi Data', permission: 'migration.manage' }],
+  },
+  {
     label: 'Pengaturan',
     // Satu layar untuk semua pengaturan; bagiannya tampil sesuai izin (lihat features/settings/settingsSections.ts).
     items: [
@@ -115,10 +120,12 @@ export function getVisibleNavGroups(
   isAdmin: boolean,
   inventoryMenus: InventoryMenuSetting = { show_opening_balance: false, show_stock_transfer: false },
   roles: string[] = [],
+  migrationAccessible = false,
 ): NavGroup[] {
   return NAV_GROUPS.flatMap((group) => {
     const items = group.items.filter((item) => {
       if (item.hiddenRoles?.some((role) => roles.includes(role))) return false;
+      if (item.to === '/migration' && !migrationAccessible) return false;
       if (item.to === '/inventory/opening' && !inventoryMenus.show_opening_balance) return false;
       if (item.to === '/inventory/transfers' && !inventoryMenus.show_stock_transfer) return false;
       if (item.cashierOnly && (isAdmin || !roles.includes('Kasir'))) return false;

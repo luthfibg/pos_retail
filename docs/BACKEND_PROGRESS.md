@@ -980,11 +980,27 @@ Kasir dapat melihat PR otomatis dan meneruskannya (`POST /api/purchase-requisiti
 
 Sinkronisasi dipanggil atomik dari stok awal, penjualan/void, penerimaan barang, adjustment/opname, retur supplier/pengganti, serta perubahan produk dan pengaturan. Validasi sebelumnya mencakup 122 test/1.158 assertions pada rangkaian pembelian dan stok. Validasi fitur tunda PR: `PurchaseRequisitionTest` dan `StockMonitoringTest` lulus 18 test/188 assertions; Pint lulus untuk file PHP terkait.
 
+## 18. Fondasi Migrasi Data (Handoff 00 / Handoff #1) 🟡
+
+Status migrasi dicatat satu baris per toko pada `data_migrations`; belum ada baris berarti `not_started`. Status yang tersimpan adalah `in_progress`, `completed`, atau `removed`. Tahap awal menyediakan tiga slot (`cash`, `stock`, `summary`) berstatus `empty`; pengisian saldo, stok, resume, penyelesaian, dan penghapusan belum termasuk fondasi ini.
+
+| Method | Path | Izin | Fungsi |
+|---|---|---|---|
+| GET | `/api/migration/status` | login | Membaca status toko aktif dan apakah menu dapat diakses |
+| POST | `/api/migration/start` | `migration.manage` | Memulai sekali secara atomik; duplikasi ditolak dengan 409 |
+
+`migration.manage` tersedia pada Admin; `migration.authorize` masuk katalog izin Owner untuk tahap otorisasi berikutnya. Mulai migrasi mencatat audit `migration.start`. `MigrationService::assertInProgress()` dan `assertWritable()` tersedia sebagai guard untuk tahap berikutnya, tetapi belum dipasang ke endpoint tulis bisnis pada fondasi #1. Sinkronisasi PR otomatis melewati toko berstatus `in_progress`.
+
+Migration `2026_11_30_000101_grant_migration_permissions` memastikan toko yang sudah ada juga memperoleh permission dan pemetaan Admin/Owner saat `php artisan migrate`; pemasangan tidak bergantung pada menjalankan seeder manual.
+
+Validasi fondasi: `MigrationFoundationTest` 7 test/41 assertions, `RbacTest` 7 test/15 assertions, dan `SeederTest` 3 test/21 assertions lulus; Pint lulus untuk berkas PHP terkait. Handoff #2–#5 belum dikerjakan.
+
 ## Perubahan lain yang memengaruhi frontend
 - `routes/api.php` kini memuat `routes/api/inventory.php`, `routes/api/customers.php`, `routes/api/pos.php`, `routes/api/billing.php`, `routes/api/reports.php`; URL lama tidak berubah.
 - Tidak ada permission baru dan tidak ada migration baru pada tahap 2.7. Stok awal tetap memakai `inventory.adjust.approve` (ASUMSI sampai ada permission khusus).
 
 ## Riwayat
+- **2026-11-30** — **Fondasi Migrasi Data (Handoff 00 / #1):** tabel status per toko, izin `migration.manage`/`migration.authorize`, endpoint status/start, audit start, guard untuk penggunaan tahap berikutnya, dan penangguhan PR otomatis selama migrasi aktif. Migration tambahan membackfill permission dan pemetaan role untuk toko yang sudah ada. Tahap Kas, Stok, Resume, complete/remove masih kosong; Handoff #2–#5 belum dimulai. Tes `MigrationFoundationTest` (7/41), `RbacTest` (7/15), `SeederTest` (3/21), dan Pint file terkait lulus.
 - **2026-11-29** — `POST /api/purchase-orders/batch`: satu PO per supplier dari satu PR dalam satu transaksi atomik (satu autentikasi Owner; termin, tanggal, dan rekening dipakai bersama; sisa qty PR divalidasi kumulatif antar PO). `PurchaseOrderService::create` kini memanggil `createMany`; kunci error PO tunggal tidak berubah. Daftar PR mengembalikan `po_supplier_count`, dan urutan supplier pada endpoint ketersediaan item PO dibuat deterministik. Test baru `PurchaseOrderBatchTest` (7 test) 🟡 ditulis tetapi belum dijalankan (agent tidak punya PHP); jalankan `php artisan test --filter=PurchaseOrder` dan `PurchaseRequisitionTest`.
 - **2026-11-07** — Penerimaan PO menjadi final dan sekali saja: server menghitung jumlah diterima dari sisa PO dikurangi barang rusak/tidak dikirim, memposting stok, menutup PO, dan membuat retur karantina untuk barang rusak dalam transaksi atomik. API daftar/detail GR tidak mengirim `status`; GR hanya memuat status verifikasi dokumen. Tes `GoodsReceiptTest` (23/267), `SupplierReturnTest` (8/78), dan `PurchaseOrderTest` (19/184) lulus.
 - **2026-11-04** — Alur PR/PO disederhanakan menjadi Finance pass → create PO atomik (pilih rekening, reservasi dana, satu otorisasi Owner) → cetak lalu konfirmasi kirim. Tes `PurchaseOrderTest` + `PurchaseRequisitionTest`: 31 lulus; Pint lulus.

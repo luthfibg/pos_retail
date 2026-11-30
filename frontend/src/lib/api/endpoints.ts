@@ -29,6 +29,7 @@ import type {
   OpnamePeriodGroup,
   OpnameFrequentVariance,
   OpnameLastStatus,
+  MigrationStatus,
 } from './types';
 
 export const authApi = {
@@ -36,6 +37,11 @@ export const authApi = {
     api<LoginResponse>('/auth/login', { method: 'POST', body: { username, password } }),
   logout: () => api<{ message: string }>('/auth/logout', { method: 'POST' }),
   me: () => api<Me>('/auth/me'),
+};
+
+export const migrationApi = {
+  status: () => api<{ data: MigrationStatus }>('/migration/status').then((r) => r.data),
+  start: () => api<{ data: MigrationStatus }>('/migration/start', { method: 'POST' }).then((r) => r.data),
 };
 
 export const storeSettingsApi = {

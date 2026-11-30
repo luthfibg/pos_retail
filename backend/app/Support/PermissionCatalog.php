@@ -73,6 +73,8 @@ final class PermissionCatalog
             'reports.profit.view' => 'Melihat laporan laba',
             'financial.report.view' => 'Melihat laporan keuangan',
             'financial.transaction.create' => 'Mencatat pembayaran dan biaya keuangan',
+            'migration.manage' => 'Mengelola migrasi data awal toko',
+            'migration.authorize' => 'Mengotorisasi penyelesaian dan penghapusan migrasi data',
         ];
     }
 
@@ -128,6 +130,7 @@ final class PermissionCatalog
             'opname.review', 'opname.post', 'opname.approve', 'opname.view_value',
             'customer.select', 'customer.set_limit',
             'purchase_requisition.approve', 'sales.credit_exception', 'receipt.reprint',
+            'migration.authorize',
             'shift.review', 'register.manage', 'float.configure', 'reports.view', 'reports.profit.view', 'financial.report.view',
         ];
     }

@@ -6,7 +6,7 @@ import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { NotificationBell } from '@/features/notifications/NotificationBell';
 import { ExpiryAlertSnackbar } from '@/features/inventory/ExpiryAlertSnackbar';
 import { ChangePasswordDialog } from '@/features/users/ChangePasswordDialog';
-import { settingsApi } from '@/lib/api/endpoints';
+import { migrationApi, settingsApi } from '@/lib/api/endpoints';
 import { getVisibleNavGroups } from './nav';
 import { NavIcon } from './NavIcon';
 
@@ -18,7 +18,11 @@ export function AppLayout() {
     queryKey: ['settings', 'inventory-menus'],
     queryFn: settingsApi.inventoryMenus,
   });
-  const groups = getVisibleNavGroups(can, isAdmin, inventoryMenus.data, me?.roles ?? []);
+  const migrationStatus = useQuery({
+    queryKey: ['migration', 'status'],
+    queryFn: migrationApi.status,
+  });
+  const groups = getVisibleNavGroups(can, isAdmin, inventoryMenus.data, me?.roles ?? [], migrationStatus.data?.accessible ?? false);
   // Hanya grup dropdown yang bisa terbuka; menu tunggal (standalone) adalah tautan langsung.
   const dropdowns = groups.filter((group) => !group.standalone);
   const activeGroup = dropdowns.find((group) =>

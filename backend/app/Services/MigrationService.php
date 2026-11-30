@@ -1,0 +1,100 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class MigrationService
+{
+    public const STAGES = [
+        ['key' => 'cash', 'label' => 'Saldo Awal'],
+        ['key' => 'stock', 'label' => 'Stok Awal'],
+        ['key' => 'summary', 'label' => 'Resume'],
+    ];
+
+    public function __construct(
+        private AuditLogger $audit,
+        private MigrationGate $gate,
+        private PermissionResolver $permissions,
+    ) {}
+
+    /** @return array<string, mixed> */
+    public function status(User $user, ?int $storeId): array
+    {
+        $migration = $storeId === null
+            ? null
+            : DB::table('data_migrations')->where('store_id', $storeId)->first();
+        $status = $migration->status ?? 'not_started';
+        $accessible = $storeId !== null
+            && $status !== 'removed'
+            && $this->permissions->allows($user, 'migration.manage', $storeId);
+
+        return [
+            'status' => $status,
+            'accessible' => $accessible,
+            'started_at' => $accessible ? $migration?->started_at : null,
+            'completed_at' => $accessible ? $migration?->completed_at : null,
+            'stages' => array_map(
+                static fn (array $stage): array => $stage + ['state' => 'empty'],
+                self::STAGES,
+            ),
+            'can_complete' => false,
+            'blockers' => [],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function start(User $actor, int $storeId): array
+    {
+        abort_unless($this->permissions->allows($actor, 'migration.manage', $storeId), 403);
+
+        DB::transaction(function () use ($actor, $storeId): void {
+            abort_if(
+                DB::table('stores')->where('id', $storeId)->lockForUpdate()->first() === null,
+                404,
+            );
+
+            if (DB::table('data_migrations')->where('store_id', $storeId)->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages([
+                    'status' => ['Migrasi sudah dimulai atau telah ditutup.'],
+                ])->status(409);
+            }
+
+            $startedAt = now();
+            $migrationId = (int) DB::table('data_migrations')->insertGetId([
+                'store_id' => $storeId,
+                'status' => 'in_progress',
+                'started_by' => (int) $actor->getKey(),
+                'started_at' => $startedAt,
+                'created_at' => $startedAt,
+            ]);
+
+            $this->audit->log(
+                'migration.start',
+                'data_migration',
+                $migrationId,
+                after: ['status' => 'in_progress'],
+                actorId: (int) $actor->getKey(),
+                storeId: $storeId,
+            );
+        });
+
+        return $this->status($actor, $storeId);
+    }
+
+    public function assertInProgress(int $storeId): void
+    {
+        if (! $this->gate->isInProgress($storeId)) {
+            throw ValidationException::withMessages([
+                'status' => ['Migrasi tidak sedang berjalan.'],
+            ])->status(409);
+        }
+    }
+
+    public function assertWritable(int $storeId): void
+    {
+        $this->assertInProgress($storeId);
+    }
+}

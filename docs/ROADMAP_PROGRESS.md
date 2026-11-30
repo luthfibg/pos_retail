@@ -147,6 +147,12 @@ Hak akses UI menggunakan permission dan tidak bergantung pada nama role sehingga
 
 **Jika jadwal mundur, potong dalam urutan ini** (dari `HANDOFF` bagian 7): denah rak visual (pakai daftar) → transfer antar-rak. **Jangan dipotong:** posting penjualan atomik, aturan kredit/batas, FEFO, shift + endapan, invoice HRD.
 
+### Migrasi Data — Handoff 00 / Handoff #1
+
+Fondasi backend/frontend tersedia sebagai jalur fitur terpisah dari tahapan Paket 1: status migrasi per toko, izin dan menu tunggal, status/start API, audit awal, penangguhan PR otomatis selama migrasi, serta kerangka tab Saldo Awal, Stok Awal, dan Resume. Migration tambahan membackfill permission Admin/Owner pada toko existing saat `php artisan migrate`, jadi tidak perlu seeder manual. Ketiga tahap masih kosong; belum ada impor kas/stok, penyelesaian, atau penghapusan. Handoff #2–#5 belum dimulai dan keputusan piutang dari Handoff #4 belum diterapkan.
+
+Validasi: `MigrationFoundationTest` 7/41 assertions, `RbacTest` 7/15, `SeederTest` 3/21, dan Pint terkait lulus; `npm run typecheck`, `npm test` 285/42, build produksi, serta pemeriksaan ikon lulus. Build tetap memberi peringatan chunk utama 591.91 kB. Uji klik browser belum dilakukan.
+
 ---
 
 ## 2. Daftar tahapan lengkap (backend)

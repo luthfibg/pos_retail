@@ -62,6 +62,18 @@ describe('sidebar navigation', () => {
     expect(groups.some((group) => group.label === 'Pengaturan')).toBe(false);
   });
 
+  it('shows the standalone Migration Data group only when permission and migration access are both present', () => {
+    const canManage = (permission: string) => permission === 'migration.manage';
+    const hidden = getVisibleNavGroups(canManage, true, undefined, ['Admin'], false);
+    const visible = getVisibleNavGroups(canManage, true, undefined, ['Admin'], true);
+
+    expect(hidden.flatMap((group) => group.items.map((item) => item.to))).not.toContain('/migration');
+    const migration = visible.find((group) => group.label === 'Migrasi Data');
+
+    expect(migration?.standalone).toBe(true);
+    expect(migration?.items.map((item) => item.to)).toEqual(['/migration']);
+  });
+
   it('keeps only groups with at least one permitted menu', () => {
     const groups = getVisibleNavGroups((permission) => permission === 'settings.manage', true);
 
@@ -86,6 +98,13 @@ describe('sidebar navigation', () => {
     expect(groups.map((group) => group.label)).toEqual([
       'Dashboard', 'Pembelian', 'Inventory', 'Penjualan', 'Keuangan', 'Data Master', 'Pengaturan',
     ]);
+  });
+
+  it('menempatkan Migrasi Data setelah Data Master dan sebelum Pengaturan', () => {
+    const groups = getVisibleNavGroups(() => true, true, undefined, [], true);
+    const labels = groups.map((group) => group.label);
+    expect(labels.indexOf('Migrasi Data')).toBe(labels.indexOf('Data Master') + 1);
+    expect(labels.indexOf('Migrasi Data')).toBeLessThan(labels.indexOf('Pengaturan'));
   });
 
   it('Panduan tampil di akhir sidebar hanya untuk role yang sudah punya panduan', () => {

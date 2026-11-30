@@ -33,6 +33,11 @@ const PurchasingEntryPage = lazy(() => import('@/features/purchasing/PurchaseBoa
 const DashboardPage = lazy(() => import('@/features/dashboard/DashboardPage').then((module) => ({ default: module.DashboardPage })));
 const BillingPage = lazy(() => import('@/features/finance/BillingPage').then((module) => ({ default: module.BillingPage })));
 const FinancialPage = lazy(() => import('@/features/finance/FinancialPage').then((module) => ({ default: module.FinancialPage })));
+const MigrationLayout = lazy(() => import('@/features/migration/MigrationLayout').then((module) => ({ default: module.MigrationLayout })));
+const MigrationRedirect = lazy(() => import('@/features/migration/MigrationLayout').then((module) => ({ default: module.MigrationRedirect })));
+const CashStage = lazy(() => import('@/features/migration/MigrationStages').then((module) => ({ default: module.CashStage })));
+const StockStage = lazy(() => import('@/features/migration/MigrationStages').then((module) => ({ default: module.StockStage })));
+const SummaryStage = lazy(() => import('@/features/migration/MigrationStages').then((module) => ({ default: module.SummaryStage })));
 const PlatformStoresPage = lazy(() => import('@/features/platform/PlatformStoresPage').then((module) => ({ default: module.PlatformStoresPage })));
 
 function LazyPage({ children }: { children: ReactNode }) {
@@ -164,6 +169,19 @@ export const router = createBrowserRouter([
           {
             element: <RequireAnyPermission permissions={SETTINGS_PERMISSIONS} />,
             children: [{ path: 'settings', element: <LazyPage><SettingsPage /></LazyPage> }],
+          },
+          {
+            element: <RequirePermission permission="migration.manage" />,
+            children: [{
+              path: 'migration',
+              element: <LazyPage><MigrationLayout /></LazyPage>,
+              children: [
+                { index: true, element: <LazyPage><MigrationRedirect /></LazyPage> },
+                { path: 'cash', element: <LazyPage><CashStage /></LazyPage> },
+                { path: 'stock', element: <LazyPage><StockStage /></LazyPage> },
+                { path: 'summary', element: <LazyPage><SummaryStage /></LazyPage> },
+              ],
+            }],
           },
           // Rute lama (bookmark, tautan) dialihkan ke bagian yang sesuai di layar Pengaturan.
           ...Object.entries(LEGACY_REDIRECTS).map(([from, id]) => ({

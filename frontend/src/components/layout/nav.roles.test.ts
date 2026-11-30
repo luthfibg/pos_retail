@@ -29,6 +29,7 @@ const PERMISSIONS: Record<string, string[]> = {
   ],
   Owner: [
     'user.manage', 'role.manage', 'settings.manage', 'audit_log.view', 'inventory.opening_balance', 'product.activate', 'price.change', 'discount.manage',
+    'migration.authorize',
     'shelf_layout.manage', 'shelf_layout.view', 'inventory.view', 'inventory.adjust.approve', 'customer.select',
     'customer.set_limit', 'purchase_requisition.approve', 'sales.credit_exception', 'receipt.reprint',
     'shift.review', 'float.configure', 'reports.view', 'financial.report.view', 'opname.view', 'opname.create', 'opname.cancel',
@@ -90,10 +91,10 @@ describe('menu per role (model standar retail)', () => {
 });
 
 /** Bentuk sidebar: tautan langsung ditulis `Nama`, dropdown ditulis `Grup > Menu 1, Menu 2` (urut seperti tampilan). */
-function sidebarFor(permissions: string[] | 'all', isAdmin?: boolean, roles: string[] = []): string[] {
+function sidebarFor(permissions: string[] | 'all', isAdmin?: boolean, roles: string[] = [], migrationAccessible = false): string[] {
   const set = new Set(permissions === 'all' ? [] : permissions);
   const can = (permission: string) => permissions === 'all' || set.has(permission);
-  const groups: NavGroup[] = getVisibleNavGroups(can, isAdmin ?? can('shift.review'), undefined, roles);
+  const groups: NavGroup[] = getVisibleNavGroups(can, isAdmin ?? can('shift.review'), undefined, roles, migrationAccessible);
   return groups.map((group) => {
     const labels = group.items.map((item) => item.label);
     return group.standalone ? labels.join('') : `${group.label} > ${labels.join(', ')}`;
@@ -152,13 +153,14 @@ describe('urutan sidebar mengikuti urutan grup yang ditetapkan', () => {
   });
 
   it('Admin (model simple) memegang semua izin tetapi tidak melihat menu khusus kasir', () => {
-    expect(sidebarFor('all', true, ['Admin'])).toEqual([
+    expect(sidebarFor('all', true, ['Admin'], true)).toEqual([
       'Dashboard',
       'Permintaan Pembelian',
       'Inventory > Stok Barang, Diskon Barang, Retur Barang, Stok Opname, Pergerakan Stok',
       'Data struk penjualan',
       'Keuangan > Laporan Kasir Jaga, Setoran Masuk, Laporan Piutang, Laporan Keuangan',
       'Data Master > Kategori, Supplier, Data Debitur',
+      'Migrasi Data',
       'Pengaturan',
       'Panduan',
     ]);

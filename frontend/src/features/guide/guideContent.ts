@@ -10,7 +10,7 @@
 import { KASIR_SECTIONS } from './guideKasir';
 
 export type GuideGroupId =
-  | 'mulai' | 'pembelian' | 'inventory' | 'penjualan' | 'keuangan' | 'master' | 'pengaturan' | 'referensi';
+  | 'mulai' | 'pembelian' | 'inventory' | 'penjualan' | 'keuangan' | 'master' | 'migrasi' | 'pengaturan' | 'referensi';
 
 export type GuideBlock =
   | { kind: 'steps'; title?: string; items: string[] }
@@ -44,6 +44,7 @@ export const GUIDE_GROUPS: ReadonlyArray<{ id: GuideGroupId; label: string }> = 
   { id: 'penjualan', label: 'Penjualan' },
   { id: 'keuangan', label: 'Keuangan' },
   { id: 'master', label: 'Data Master' },
+  { id: 'migrasi', label: 'Migrasi Data' },
   { id: 'pengaturan', label: 'Pengaturan' },
   { id: 'referensi', label: 'Referensi' },
 ];
@@ -71,6 +72,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
           ['Penjualan', 'Data struk penjualan'],
           ['Keuangan', 'Laporan Kasir Jaga, Setoran Masuk, Laporan Piutang, Laporan Keuangan'],
           ['Data Master', 'Kategori, Supplier, Data Debitur'],
+          ['Migrasi Data', 'Migrasi Data'],
           ['Pengaturan', 'Pengaturan'],
           ['Panduan', 'Panduan'],
         ],
@@ -716,7 +718,21 @@ const ADMIN_SECTIONS: GuideSection[] = [
       },
     ],
   },
-
+  {
+    id: 'migrasi-data', group: 'migrasi', title: 'Migrasi Data',
+    menu: { to: '/migration', label: 'Migrasi Data' },
+    keywords: ['migrasi', 'cutover', 'stok awal', 'saldo awal', 'toko berjalan'],
+    blocks: [
+      {
+        kind: 'steps',
+        items: [
+          'Klik Mulai Migrasi.',
+          'Isi tab Saldo Awal, Stok Awal, lalu Resume.',
+          'Data diposting saat klik Selesaikan Migrasi.',
+        ],
+      },
+    ],
+  },
   {
     id: 'pengaturan', group: 'pengaturan', title: 'Layar Pengaturan',
     menu: { to: '/settings', label: 'Pengaturan' },

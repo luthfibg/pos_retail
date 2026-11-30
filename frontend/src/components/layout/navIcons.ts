@@ -1,6 +1,7 @@
 import {
   DashboardSquare01Icon,
   DatabaseIcon,
+  DatabaseImportIcon,
   HelpCircleIcon,
   Invoice01Icon,
   PackageIcon,
@@ -20,6 +21,7 @@ export const NAV_GROUP_ICONS = {
   Penjualan: Invoice01Icon,
   Keuangan: Wallet01Icon,
   'Data Master': DatabaseIcon,
+  'Migrasi Data': DatabaseImportIcon,
   Pengaturan: Settings01Icon,
   Panduan: HelpCircleIcon,
 } as const;
