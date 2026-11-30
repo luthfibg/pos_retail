@@ -8,4 +8,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('migration/start', [MigrationController::class, 'start'])->middleware('can:migration.manage');
     Route::put('migration/cash', [MigrationController::class, 'saveCash'])->middleware('can:migration.manage');
     Route::post('migration/cash/confirm', [MigrationController::class, 'confirmCash'])->middleware('can:migration.manage');
+
+    Route::middleware('can:migration.manage')->group(function () {
+        Route::get('migration/stock-lines', [MigrationController::class, 'stockLines']);
+        Route::post('migration/stock-lines', [MigrationController::class, 'storeStockLines']);
+        Route::post('migration/stock-lines/delete', [MigrationController::class, 'deleteStockLines']);
+        Route::post('migration/stock-lines/import-preview', [MigrationController::class, 'previewStockImport']);
+        Route::post('migration/stock-lines/import', [MigrationController::class, 'importStock']);
+        Route::patch('migration/stock-lines/{line}', [MigrationController::class, 'updateStockLine']);
+        Route::delete('migration/stock-lines/{line}', [MigrationController::class, 'deleteStockLine']);
+        Route::get('migration/stock/summary', [MigrationController::class, 'stockSummary']);
+        Route::post('migration/stock/confirm', [MigrationController::class, 'confirmStock']);
+    });
 });

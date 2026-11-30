@@ -7,8 +7,9 @@ import { migrationApi } from '@/lib/api/endpoints';
 import { formatRupiah } from '@/lib/format';
 import { buildMigrationCashInput, validateMigrationCash } from './migrationCashForm';
 import { useMigrationContext } from './MigrationLayout';
+import { MigrationStockStage } from './MigrationStockStage';
 
-function Stage({ stageKey }: { stageKey: 'stock' | 'summary' }) {
+function Stage({ stageKey }: { stageKey: 'summary' }) {
   const { status, start, startPending, startError } = useMigrationContext();
   const stage = status.stages.find((item) => item.key === stageKey);
   if (!stage) return null;
@@ -186,7 +187,7 @@ export function CashStage() {
 }
 
 export function StockStage() {
-  return <Stage stageKey="stock" />;
+  return <MigrationStockStage />;
 }
 
 export function SummaryStage() {

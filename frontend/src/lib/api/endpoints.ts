@@ -31,6 +31,11 @@ import type {
   OpnameLastStatus,
   MigrationStatus,
   MigrationCashInput,
+  MigrationStockLine,
+  MigrationStockLineInput,
+  MigrationStockSummary,
+  MigrationStockImportRow,
+  MigrationStockImportPreview,
   MigrationStage,
 } from './types';
 
@@ -48,6 +53,29 @@ export const migrationApi = {
     api<{ data: MigrationStage }>('/migration/cash', { method: 'PUT', body: input }).then((r) => r.data),
   confirmCash: () =>
     api<{ data: MigrationStage }>('/migration/cash/confirm', { method: 'POST' }).then((r) => r.data),
+  stockLines: (filters: { q?: string; page?: number; per_page?: number } = {}) =>
+    api<Paginated<MigrationStockLine>>('/migration/stock-lines', { query: filters }),
+  stockSummary: () => api<{ data: MigrationStockSummary }>('/migration/stock/summary').then((r) => r.data),
+  createStockLines: (items: MigrationStockLineInput[]) =>
+    api<{ data: MigrationStockLine[] }>('/migration/stock-lines', { method: 'POST', body: { items } }).then((r) => r.data),
+  updateStockLine: (id: number, input: Partial<Pick<MigrationStockLineInput, 'qty' | 'unit_cost' | 'expiry_date'>>) =>
+    api<{ data: MigrationStockLine }>(`/migration/stock-lines/${id}`, { method: 'PATCH', body: input }).then((r) => r.data),
+  deleteStockLine: (id: number) =>
+    api<{ data: { deleted: number } }>(`/migration/stock-lines/${id}`, { method: 'DELETE' }).then((r) => r.data),
+  deleteStockLines: (ids: number[]) =>
+    api<{ data: { deleted: number } }>('/migration/stock-lines/delete', { method: 'POST', body: { ids } }).then((r) => r.data),
+  previewStockImport: (rows: MigrationStockImportRow[]) =>
+    api<{ data: MigrationStockImportPreview }>('/migration/stock-lines/import-preview', { method: 'POST', body: { rows } }).then((r) => r.data),
+  importStock: (rows: MigrationStockImportRow[]) =>
+    api<{ data: { items: MigrationStockLine[]; summary: MigrationStockSummary } }>('/migration/stock-lines/import', {
+      method: 'POST',
+      body: { rows },
+    }).then((r) => r.data),
+  confirmStock: (empty: boolean) =>
+    api<{ data: { state: 'confirmed'; confirmed_at: string; summary: MigrationStockSummary } }>(
+      '/migration/stock/confirm',
+      { method: 'POST', body: { empty } },
+    ).then((r) => r.data),
 };
 
 export const storeSettingsApi = {

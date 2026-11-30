@@ -1,0 +1,468 @@
+import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '@/lib/api/client';
+import { migrationApi } from '@/lib/api/endpoints';
+import type {
+  MigrationStockImportPreview, MigrationStockImportRow, MigrationStockLine,
+  Product,
+} from '@/lib/api/types';
+import { ErrorNotice } from '@/components/ui/ErrorNotice';
+import { Field, inputCls } from '@/components/ui/Field';
+import { LocalDecimalInput } from '@/components/ui/LocalDecimalInput';
+import { ProductPicker } from '@/features/inventory/ProductPicker';
+import type { ProductOption } from '@/features/inventory/openingForm';
+import { formatQty, formatRupiah } from '@/lib/format';
+import { useMigrationContext } from './MigrationLayout';
+import {
+  buildMigrationStockInput, mapMigrationImportErrors, validateMigrationStockDraft,
+  type MigrationImportError, type MigrationStockDraft, type MigrationStockDraftErrors,
+} from './migrationStockForm';
+import { parseMigrationStockCsv } from './parseCsv';
+
+const PER_PAGE = 25;
+
+const emptyDraft = (): MigrationStockDraft => ({
+  productId: null,
+  qty: '',
+  unitCost: '',
+  expiryDate: '',
+  trackExpiry: false,
+});
+
+function stockFormServerErrors(error: unknown): MigrationStockDraftErrors {
+  if (!(error instanceof ApiError)) return {};
+  const mapped: MigrationStockDraftErrors = {};
+  for (const [key, messages] of Object.entries(error.errors ?? {})) {
+    const field = key.replace(/^items\.0\./, '');
+    if (['qty', 'unit_cost', 'expiry_date'].includes(field)) {
+      mapped[field as keyof MigrationStockDraftErrors] = messages[0] ?? 'Nilai tidak valid.';
+    } else if (field === 'product_id') {
+      mapped.product = messages[0] ?? 'Produk tidak valid.';
+    }
+  }
+  return mapped;
+}
+
+export function MigrationStockStage() {
+  const { status, start, startPending, startError } = useMigrationContext();
+  const stage = status.stages.find((item) => item.key === 'stock');
+  const queryClient = useQueryClient();
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [draft, setDraft] = useState<MigrationStockDraft>(emptyDraft);
+  const [selectedProduct, setSelectedProduct] = useState<ProductOption | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [draftErrors, setDraftErrors] = useState<MigrationStockDraftErrors>({});
+  const [showDraftErrors, setShowDraftErrors] = useState(false);
+  const [editingConfirmed, setEditingConfirmed] = useState(false);
+  const [emptyAssertion, setEmptyAssertion] = useState(false);
+  const [importRows, setImportRows] = useState<MigrationStockImportRow[]>([]);
+  const [importPreview, setImportPreview] = useState<MigrationStockImportPreview | null>(null);
+  const [importErrors, setImportErrors] = useState<MigrationImportError[]>([]);
+  const [csvError, setCsvError] = useState('');
+  const [importFileName, setImportFileName] = useState('');
+  const readOnly = status.status === 'completed';
+  const locked = readOnly || (stage?.state === 'confirmed' && !editingConfirmed);
+
+  const linesQuery = useQuery({
+    queryKey: ['migration', 'stock-lines', query.trim(), page],
+    queryFn: () => migrationApi.stockLines({ q: query.trim() || undefined, page, per_page: PER_PAGE }),
+    enabled: Boolean(stage) && status.status !== 'not_started',
+  });
+  const summaryQuery = useQuery({
+    queryKey: ['migration', 'stock-summary'],
+    queryFn: migrationApi.stockSummary,
+    enabled: Boolean(stage) && status.status !== 'not_started',
+  });
+
+  const refresh = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['migration', 'status'] }),
+      queryClient.invalidateQueries({ queryKey: ['migration', 'stock-lines'] }),
+      queryClient.invalidateQueries({ queryKey: ['migration', 'stock-summary'] }),
+    ]);
+  };
+
+  const saveLine = useMutation({
+    mutationFn: ({ id, input }: {
+      id: number | null;
+      input: NonNullable<ReturnType<typeof buildMigrationStockInput>>;
+    }) => id === null
+      ? migrationApi.createStockLines([input]).then((rows) => rows[0])
+      : migrationApi.updateStockLine(id, input),
+    onSuccess: async () => {
+      setDraft(emptyDraft());
+      setSelectedProduct(null);
+      setEditingId(null);
+      setDraftErrors({});
+      setShowDraftErrors(false);
+      setEditingConfirmed(true);
+      setEmptyAssertion(false);
+      await refresh();
+    },
+    onError: (error) => {
+      setDraftErrors(stockFormServerErrors(error));
+      setShowDraftErrors(true);
+    },
+  });
+  const deleteLine = useMutation({
+    mutationFn: migrationApi.deleteStockLine,
+    onSuccess: async () => {
+      setSelectedIds([]);
+      setEditingConfirmed(true);
+      await refresh();
+    },
+  });
+  const deleteLines = useMutation({
+    mutationFn: migrationApi.deleteStockLines,
+    onSuccess: async () => {
+      setSelectedIds([]);
+      setEditingConfirmed(true);
+      await refresh();
+    },
+  });
+  const confirmStage = useMutation({
+    mutationFn: migrationApi.confirmStock,
+    onSuccess: async () => {
+      setEditingConfirmed(false);
+      setEmptyAssertion(false);
+      await refresh();
+    },
+  });
+  const previewCsv = useMutation({
+    mutationFn: migrationApi.previewStockImport,
+    onSuccess: (preview) => setImportPreview(preview),
+  });
+  const importCsv = useMutation({
+    mutationFn: migrationApi.importStock,
+    onSuccess: async () => {
+      setImportRows([]);
+      setImportPreview(null);
+      setImportErrors([]);
+      setCsvError('');
+      setImportFileName('');
+      setEditingConfirmed(true);
+      await refresh();
+    },
+    onError: (error) => {
+      if (error instanceof ApiError) {
+        setImportErrors(mapMigrationImportErrors(error.errors, importRows));
+      } else {
+        setCsvError('Impor gagal. Periksa koneksi, lalu coba lagi.');
+      }
+    },
+  });
+
+  const lines = linesQuery.data?.data ?? [];
+  const summary = summaryQuery.data;
+  const pageIds = useMemo(() => lines.map((line) => line.id), [lines]);
+  const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+  const draftInput = buildMigrationStockInput(draft);
+  const localErrors = validateMigrationStockDraft(draft);
+  const lineCount = summary?.line_count ?? 0;
+  const hasRows = lineCount > 0;
+  const busy = saveLine.isPending || deleteLine.isPending || deleteLines.isPending || confirmStage.isPending;
+
+  function resetDraft() {
+    setDraft(emptyDraft());
+    setSelectedProduct(null);
+    setEditingId(null);
+    setDraftErrors({});
+    setShowDraftErrors(false);
+    saveLine.reset();
+  }
+
+  function edit(line: MigrationStockLine) {
+    setEditingId(line.id);
+    setSelectedProduct(line.product);
+    setDraft({
+      productId: line.product_id,
+      qty: line.qty,
+      unitCost: line.unit_cost ?? line.product.unit_cost,
+      expiryDate: line.expiry_date ?? '',
+      trackExpiry: line.product.track_expiry,
+    });
+    setDraftErrors({});
+    setShowDraftErrors(false);
+    saveLine.reset();
+  }
+
+  function submitDraft(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draftInput) {
+      setShowDraftErrors(true);
+      setDraftErrors(localErrors);
+      return;
+    }
+    saveLine.mutate({ id: editingId, input: draftInput });
+  }
+
+  async function selectCsvFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setImportPreview(null);
+    setImportErrors([]);
+    setCsvError('');
+    previewCsv.reset();
+    importCsv.reset();
+    setImportFileName(file.name);
+    try {
+      const parsed = parseMigrationStockCsv(await file.text());
+      setImportRows(parsed.rows);
+      if (parsed.errors.length > 0) {
+        setCsvError(parsed.errors.map((error) => `Baris ${error.line}: ${error.message}`).join('\n'));
+        return;
+      }
+      if (parsed.rows.length === 0) {
+        setCsvError('CSV tidak memiliki baris stok untuk diimpor.');
+        return;
+      }
+      previewCsv.mutate(parsed.rows);
+    } catch {
+      setCsvError('Berkas CSV tidak dapat dibaca.');
+    } finally {
+      event.target.value = '';
+    }
+  }
+
+  function toggleSelected(id: number) {
+    setSelectedIds((ids) => ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]);
+  }
+
+  if (!stage) return null;
+
+  if (status.status === 'not_started') {
+    return (
+      <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4">
+        <h2 className="text-lg font-semibold">{stage.label}</h2>
+        <ErrorNotice error={startError} />
+        <button
+          type="button"
+          disabled={startPending}
+          onClick={start}
+          className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+        >
+          {startPending ? 'Memulai…' : 'Mulai Migrasi'}
+        </button>
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">{stage.label}</h2>
+        {stage.state === 'confirmed' && !readOnly && !editingConfirmed && (
+          <button type="button" onClick={() => setEditingConfirmed(true)} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">
+            Ubah
+          </button>
+        )}
+      </div>
+
+      <ErrorNotice error={linesQuery.error ?? summaryQuery.error ?? saveLine.error ?? deleteLine.error ?? deleteLines.error ?? confirmStage.error ?? previewCsv.error ?? importCsv.error} />
+
+      <div className="grid gap-3 sm:grid-cols-4">
+        <SummaryCard label="Jumlah baris" value={summary ? String(summary.line_count) : '…'} />
+        <SummaryCard label="Jumlah produk" value={summary ? String(summary.product_count) : '…'} />
+        <SummaryCard label="Nilai persediaan awal" value={summary ? formatRupiah(summary.inventory_value) : '…'} />
+        <SummaryCard label="Produk aktif tanpa stok awal" value={summary ? String(summary.active_products_without_lines) : '…'} />
+      </div>
+
+      {!locked && (
+        <div className="space-y-4 rounded-md border border-slate-200 p-3">
+          <h3 className="font-medium">{editingId === null ? 'Tambah produk' : 'Ubah baris stok'}</h3>
+          <form onSubmit={submitDraft} className="grid gap-3 md:grid-cols-5">
+            <Field label="Produk" error={draftErrors.product ?? (showDraftErrors ? localErrors.product : undefined)}>
+              {editingId === null ? (
+                <ProductPicker
+                  value={selectedProduct}
+                  onChange={(product) => {
+                    setSelectedProduct(product);
+                    setDraft((current) => ({
+                      ...current,
+                      productId: product?.id ?? null,
+                      trackExpiry: product?.track_expiry ?? false,
+                      unitCost: product ? current.unitCost : '',
+                      expiryDate: product?.track_expiry ? current.expiryDate : '',
+                    }));
+                  }}
+                  onSelect={(product: Product) => setDraft((current) => ({
+                    ...current,
+                    unitCost: product.unit_cost,
+                    trackExpiry: product.track_expiry,
+                  }))}
+                />
+              ) : (
+                <div className="flex min-h-11 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm">
+                  {selectedProduct?.sku} · {selectedProduct?.name}
+                </div>
+              )}
+            </Field>
+            <Field label="Qty" error={draftErrors.qty ?? (showDraftErrors ? localErrors.qty : undefined)}>
+              <LocalDecimalInput className={inputCls} kind="quantity" required value={draft.qty} onChange={(qty) => setDraft((current) => ({ ...current, qty }))} />
+            </Field>
+            <Field label="HPP per satuan" error={draftErrors.unit_cost ?? (showDraftErrors ? localErrors.unit_cost : undefined)}>
+              <LocalDecimalInput className={inputCls} kind="cost" value={draft.unitCost} onChange={(unitCost) => setDraft((current) => ({ ...current, unitCost }))} />
+            </Field>
+            {draft.trackExpiry ? (
+              <Field label="Kedaluwarsa" error={draftErrors.expiry_date ?? (showDraftErrors ? localErrors.expiry_date : undefined)}>
+                <input type="date" className={inputCls} value={draft.expiryDate} onChange={(event) => setDraft((current) => ({ ...current, expiryDate: event.target.value }))} />
+              </Field>
+            ) : <div />}
+            <div className="flex items-end gap-2">
+              <button type="submit" disabled={busy || !draftInput} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">
+                {saveLine.isPending ? 'Menyimpan…' : 'Simpan'}
+              </button>
+              {editingId !== null && <button type="button" disabled={busy} onClick={resetDraft} className="rounded-md border border-slate-300 px-3 py-2 text-sm">Batal</button>}
+            </div>
+          </form>
+
+          {editingId === null && (
+            <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
+              <label className="inline-flex cursor-pointer items-center rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">
+                Impor CSV
+                <input type="file" accept=".csv,text/csv" className="sr-only" onChange={selectCsvFile} />
+              </label>
+              <a
+                href="data:text/csv;charset=utf-8,sku%2Cqty%2Cunit_cost%2Cexpiry_date%0D%0A"
+                download="templat-stok-awal.csv"
+                className="text-sm text-slate-700 underline"
+              >
+                Unduh templat CSV
+              </a>
+              <Link to="/products" className="text-sm text-slate-700 underline">Tambah produk baru</Link>
+              {importFileName && <span className="text-sm text-slate-500">{importFileName}</span>}
+            </div>
+          )}
+
+          {csvError && <p role="alert" className="whitespace-pre-line text-sm text-red-700">{csvError}</p>}
+          {previewCsv.isPending && <p className="text-sm text-slate-500">Memeriksa CSV…</p>}
+          {importPreview && (
+            <div className="space-y-2 border-t border-slate-100 pt-3">
+              <p className="text-sm font-medium">
+                {importPreview.valid ? `${importPreview.rows.length} baris siap disimpan.` : `${importPreview.errors.length} baris perlu diperbaiki.`}
+              </p>
+              <div className="max-h-60 overflow-auto rounded border border-slate-200">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-2 py-2">Baris</th><th className="px-2 py-2">Produk</th><th className="px-2 py-2">Qty</th><th className="px-2 py-2">Hasil</th></tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {importPreview.rows.map((row) => (
+                      <tr key={`${row.line}-${row.sku ?? row.barcode}`}>
+                        <td className="px-2 py-2">{row.line}</td>
+                        <td className="px-2 py-2">{row.product ? `${row.product.sku} · ${row.product.name}` : row.sku ?? row.barcode}</td>
+                        <td className="px-2 py-2 tabular-nums">{row.qty}</td>
+                        <td className="px-2 py-2">{row.errors.length ? row.errors.map((item) => item.message).join(' ') : 'Valid'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {importErrors.map((error) => <p key={`${error.line}-${error.field}`} role="alert" className="text-sm text-red-700">Baris {error.line}: {error.message}</p>)}
+              <button
+                type="button"
+                disabled={!importPreview.valid || importCsv.isPending}
+                onClick={() => importCsv.mutate(importRows)}
+                className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+              >
+                {importCsv.isPending ? 'Menyimpan…' : 'Simpan impor'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Field label="Cari produk">
+          <input className={inputCls} value={query} onChange={(event) => { setSelectedIds([]); setQuery(event.target.value); setPage(1); }} placeholder="Nama, SKU, barcode" />
+        </Field>
+        {!locked && (
+          <button
+            type="button"
+            disabled={selectedIds.length === 0 || busy}
+            onClick={() => deleteLines.mutate(selectedIds)}
+            className="mt-5 rounded-md border border-slate-300 px-3 py-2 text-sm disabled:opacity-50"
+          >
+            Hapus pilihan ({selectedIds.length})
+          </button>
+        )}
+      </div>
+
+      <div className="overflow-x-auto rounded-md border border-slate-200">
+        <table className="w-full min-w-[52rem] text-left text-sm">
+          <thead className="bg-slate-50 text-xs text-slate-500">
+            <tr>
+              {!locked && <th className="w-10 px-3 py-2"><input aria-label="Pilih semua baris halaman" type="checkbox" checked={allSelected} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...new Set([...ids, ...pageIds])] : ids.filter((id) => !pageIds.includes(id)))} /></th>}
+              <th className="px-3 py-2">Produk</th><th className="px-3 py-2">Qty</th><th className="px-3 py-2">HPP / unit</th><th className="px-3 py-2">Kedaluwarsa</th><th className="px-3 py-2">Nilai</th>
+              {!locked && <th className="px-3 py-2" />}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {linesQuery.isPending && <tr><td colSpan={locked ? 5 : 7} className="px-3 py-6 text-center text-slate-500">Memuat stok awal…</td></tr>}
+            {linesQuery.isError && <tr><td colSpan={locked ? 5 : 7} className="px-3 py-6 text-center text-red-700">Daftar stok tidak dapat dimuat.</td></tr>}
+            {!linesQuery.isPending && !linesQuery.isError && lines.length === 0 && (
+              <tr><td colSpan={locked ? 5 : 7} className="px-3 py-6 text-center text-slate-500">Belum ada baris stok awal.</td></tr>
+            )}
+            {lines.map((line) => (
+              <tr key={line.id}>
+                {!locked && <td className="px-3 py-2"><input aria-label={`Pilih ${line.product.name}`} type="checkbox" checked={selectedIds.includes(line.id)} onChange={() => toggleSelected(line.id)} /></td>}
+                <td className="px-3 py-2"><span className="font-medium">{line.product.name}</span><span className="block font-mono text-xs text-slate-500">{line.product.sku} · {line.product.barcode}</span></td>
+                <td className="px-3 py-2 tabular-nums">{formatQty(line.qty)} {line.product.unit_name}</td>
+                <td className="px-3 py-2 tabular-nums">{formatRupiah(line.unit_cost ?? line.product.unit_cost)}</td>
+                <td className="px-3 py-2">{line.product.track_expiry ? line.expiry_date ?? '—' : '—'}</td>
+                <td className="px-3 py-2 tabular-nums">{formatRupiah(line.line_total)}</td>
+                {!locked && (
+                  <td className="px-3 py-2 text-right">
+                    <button type="button" disabled={busy} onClick={() => edit(line)} className="mr-2 text-sm underline disabled:opacity-50">Ubah</button>
+                    <button type="button" disabled={busy} onClick={() => deleteLine.mutate(line.id)} className="text-sm text-red-700 underline disabled:opacity-50">Hapus</button>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <span className="text-slate-500">{linesQuery.data?.total ?? 0} baris</span>
+        <div className="flex gap-2">
+          <button type="button" disabled={page <= 1} onClick={() => { setSelectedIds([]); setPage((value) => value - 1); }} className="rounded border border-slate-300 px-3 py-2 disabled:opacity-50">Sebelumnya</button>
+          <span className="self-center">{linesQuery.data?.current_page ?? 1} / {linesQuery.data?.last_page ?? 1}</span>
+          <button type="button" disabled={page >= (linesQuery.data?.last_page ?? 1)} onClick={() => { setSelectedIds([]); setPage((value) => value + 1); }} className="rounded border border-slate-300 px-3 py-2 disabled:opacity-50">Berikutnya</button>
+        </div>
+      </div>
+
+      {!readOnly && stage.state !== 'confirmed' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+          <label className={`inline-flex items-center gap-2 text-sm ${hasRows ? 'text-slate-400' : 'text-slate-700'}`}>
+            <input
+              type="checkbox"
+              checked={emptyAssertion}
+              disabled={hasRows || busy}
+              onChange={(event) => setEmptyAssertion(event.target.checked)}
+            />
+            Tidak ada stok awal
+          </label>
+          <button
+            type="button"
+            disabled={busy || (hasRows ? emptyAssertion : !emptyAssertion)}
+            onClick={() => confirmStage.mutate(emptyAssertion)}
+            className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+          >
+            {confirmStage.isPending ? 'Mengonfirmasi…' : 'Tandai tahap selesai'}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SummaryCard({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="mt-1 font-semibold tabular-nums">{value}</p>
+    </div>
+  );
+}

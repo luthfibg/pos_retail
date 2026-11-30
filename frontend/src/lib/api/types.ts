@@ -19,6 +19,60 @@ export interface MigrationCashInput {
   note: string | null;
 }
 
+export interface MigrationStockProduct {
+  id: number;
+  sku: string;
+  barcode: string;
+  name: string;
+  unit_name: string;
+  track_expiry: boolean;
+  status?: ProductStatus;
+  unit_cost: Decimal;
+}
+
+export interface MigrationStockLine {
+  id: number;
+  product_id: number;
+  qty: Decimal;
+  unit_cost: Decimal | null;
+  expiry_date: string | null;
+  line_total: Decimal;
+  created_at: string;
+  product: MigrationStockProduct;
+}
+
+export interface MigrationStockLineInput {
+  product_id: number;
+  qty: Decimal;
+  unit_cost?: Decimal | null;
+  expiry_date?: string | null;
+}
+
+export interface MigrationStockSummary {
+  line_count: number;
+  product_count: number;
+  inventory_value: Decimal;
+  active_products_without_lines: number;
+}
+
+export interface MigrationStockImportRow {
+  line: number;
+  sku?: string;
+  barcode?: string;
+  qty: Decimal;
+  unit_cost?: Decimal | null;
+  expiry_date?: string | null;
+}
+
+export interface MigrationStockImportPreview {
+  valid: boolean;
+  rows: Array<MigrationStockImportRow & {
+    product: MigrationStockProduct | null;
+    errors: Array<{ field: string; message: string }>;
+  }>;
+  errors: Array<{ line: number; field: string; message: string }>;
+}
+
 export interface MigrationStatus {
   status: MigrationStatusCode;
   accessible: boolean;

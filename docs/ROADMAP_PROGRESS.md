@@ -149,13 +149,19 @@ Hak akses UI menggunakan permission dan tidak bergantung pada nama role sehingga
 
 ### Migrasi Data — Handoff 00 / Handoff #1
 
-Fondasi backend/frontend tersedia sebagai jalur fitur terpisah dari tahapan Paket 1: status migrasi per toko, izin dan menu tunggal, status/start API, audit awal, penangguhan PR otomatis selama migrasi, serta tab Saldo Awal, Stok Awal, dan Resume. Migration tambahan membackfill permission Admin/Owner pada toko existing saat `php artisan migrate`, jadi tidak perlu seeder manual. Handoff #1 menyediakan kerangka; Handoff #2 mengimplementasikan tahap saldo Kas Besar. Stok, resume, penyelesaian, dan penghapusan belum termasuk. Handoff #3–#5 belum dikerjakan dan keputusan piutang dari Handoff #4 belum diterapkan.
+Fondasi backend/frontend tersedia sebagai jalur fitur terpisah dari tahapan Paket 1: status migrasi per toko, izin dan menu tunggal, status/start API, audit awal, penangguhan PR otomatis selama migrasi, serta tab Saldo Awal, Stok Awal, dan Resume. Migration tambahan membackfill permission Admin/Owner pada toko existing saat `php artisan migrate`, jadi tidak perlu seeder manual. Handoff #1 menyediakan kerangka, #2 mengimplementasikan tahap saldo Kas Besar, dan #3 menyelesaikan draft stok awal manual/CSV beserta konfirmasi dan helper posting. Resume dan penyelesaian/penghapusan migrasi belum termasuk; keputusan piutang dari Handoff #4 belum diterapkan.
 
 ### Migrasi Data — Handoff #2: Saldo Awal Kas Besar
 
 Admin dapat menyimpan draft saldo Kas Besar, mengonfirmasi nilai termasuk Rp0, dan membuka kembali tahap terkonfirmasi untuk mengubahnya. API dan status tahap mengembalikan nominal, catatan, serta waktu konfirmasi; audit mencatat simpan/konfirmasi. Migration 000102 telah diterapkan. `FinancialService::postOpeningCash()` siap untuk transaksi penyelesaian mendatang (belum dipanggil pada Handoff #2), menolak posting ganda/akun kas tidak valid dan tidak menulis ledger untuk saldo nol. Laporan tidak menghitung entri saldo awal sebagai kas masuk/keluar tetapi tetap memperhitungkan saldo awal/akhir.
 
 Validasi: `MigrationCashTest` 8/68, `FinancialTest` 5/46, `MigrationFoundationTest` 7/41, `RbacTest` 7/15, `SeederTest` 3/21, dan Pint terkait lulus; `npm run typecheck`, `npm test` 288/43, dan build produksi lulus. Build memberi peringatan chunk utama lebih dari 500 kB. Uji klik browser belum dilakukan.
+
+### Migrasi Data — Handoff #3: Stok Awal
+
+Admin dapat menyusun draft stok awal manual atau melalui CSV, melihat ringkasan nilai stok, dan mengonfirmasi tahap tanpa mengubah saldo nyata. Impor menyediakan pratinjau dan validasi nomor baris; bila ada galat, tidak ada baris berkas yang disimpan. Perubahan draft setelah konfirmasi membuka kembali tahap. Migration 000103 telah diterapkan. `MigrationStockService::postStock()` memvalidasi ulang dan memanggil jalur `InventoryService::openingBalance()` per maksimal 200 baris, untuk dipakai saat Handoff #5.
+
+Validasi: `MigrationStockTest` 10/101, Pint terkait, `npm run typecheck`, dan 7 tes frontend terarah lulus. Build produksi dan uji klik browser tidak dijalankan untuk Handoff #3. Handoff #4–#5 tetap di luar cakupan.
 
 ---
 

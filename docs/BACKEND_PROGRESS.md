@@ -980,9 +980,9 @@ Kasir dapat melihat PR otomatis dan meneruskannya (`POST /api/purchase-requisiti
 
 Sinkronisasi dipanggil atomik dari stok awal, penjualan/void, penerimaan barang, adjustment/opname, retur supplier/pengganti, serta perubahan produk dan pengaturan. Validasi sebelumnya mencakup 122 test/1.158 assertions pada rangkaian pembelian dan stok. Validasi fitur tunda PR: `PurchaseRequisitionTest` dan `StockMonitoringTest` lulus 18 test/188 assertions; Pint lulus untuk file PHP terkait.
 
-## 18. Migrasi Data (Handoff 00 / Handoff #1–#2) 🟡
+## 18. Migrasi Data (Handoff 00 / Handoff #1–#3) 🟡
 
-Status migrasi dicatat satu baris per toko pada `data_migrations`; belum ada baris berarti `not_started`. Status yang tersimpan adalah `in_progress`, `completed`, atau `removed`. Tahap menyediakan tiga slot (`cash`, `stock`, `summary`); implementasi saldo kas awal kini tersedia, sedangkan stok, resume, penyelesaian, dan penghapusan menunggu handoff berikutnya.
+Status migrasi dicatat satu baris per toko pada `data_migrations`; belum ada baris berarti `not_started`. Status yang tersimpan adalah `in_progress`, `completed`, atau `removed`. Tahap menyediakan tiga slot (`cash`, `stock`, `summary`); saldo kas dan draft stok awal tersedia. Resume, penyelesaian, dan penghapusan menunggu handoff berikutnya.
 
 | Method | Path | Izin | Fungsi |
 |---|---|---|---|
@@ -990,6 +990,9 @@ Status migrasi dicatat satu baris per toko pada `data_migrations`; belum ada bar
 | POST | `/api/migration/start` | `migration.manage` | Memulai sekali secara atomik; duplikasi ditolak dengan 409 |
 | PUT | `/api/migration/cash` | `migration.manage` | Menyimpan draft saldo awal Kas Besar |
 | POST | `/api/migration/cash/confirm` | `migration.manage` | Mengonfirmasi tahap saldo awal |
+| GET/POST/PATCH/DELETE | `/api/migration/stock-lines` | `migration.manage` | Melihat, mengelola, dan menghapus baris draft stok awal |
+| POST | `/api/migration/stock-lines/import-preview`, `/api/migration/stock-lines/import` | `migration.manage` | Pratinjau dan impor CSV (maks. 2.000 baris; impor atomik) |
+| GET/POST | `/api/migration/stock/summary`, `/api/migration/stock/confirm` | `migration.manage` | Ringkasan dan konfirmasi tahap stok |
 
 `migration.manage` tersedia pada Admin; `migration.authorize` masuk katalog izin Owner untuk tahap otorisasi berikutnya. Mulai migrasi mencatat audit `migration.start`. `MigrationService::assertInProgress()` dan `assertWritable()` tersedia sebagai guard untuk tahap berikutnya, tetapi belum dipasang ke endpoint tulis bisnis pada fondasi #1. Sinkronisasi PR otomatis melewati toko berstatus `in_progress`.
 
@@ -1003,11 +1006,20 @@ Migration `2026_11_30_000102_add_cash_fields_to_data_migrations` menambahkan `ca
 
 Validasi: `MigrationCashTest` 8/68, `FinancialTest` 5/46, `MigrationFoundationTest` 7/41; Pint terkait lulus. Handoff #3–#5 belum dikerjakan.
 
+### Stok Awal (Handoff #3) 🟡
+
+Migration `2026_11_30_000103_create_data_migration_stock_lines_table` telah diterapkan; tabel draft menyimpan kuantitas, HPP opsional, tanggal kedaluwarsa, dan konfirmasi tahap tanpa mengubah saldo stok. Admin dapat mengelola draft, mengimpor CSV dengan pratinjau/galat bernomor baris, melihat ringkasan, dan mengonfirmasi tahap; mengubah draft membuka kembali tahap. Produk harus aktif dan belum memiliki pergerakan stok operasional; produk pelacak kedaluwarsa wajib memiliki tanggal yang belum lewat. Impor maksimal 2.000 baris bersifat semua-atau-tidak, sedangkan permintaan tulis manual maksimal 200 baris.
+
+`MigrationStockService::postStock()` memvalidasi ulang dan memanggil `InventoryService::openingBalance()` per potongan maksimal 200 baris di dalam transaksi pemanggil. Posting tetap tertahan selama status migrasi `in_progress`, sehingga tidak memicu sinkronisasi PR otomatis. Nilai ringkasan untuk HPP baris kosong dihitung sebelum posting menggunakan `products.unit_cost`. Sesuai perilaku jalur stok awal yang ada, `openingBalance()` membuat batch internal (kode batch tidak dikirim), pergerakan, serta saldo di lokasi lantai toko aktif; HPP baris kosong diteruskan sebagai `null` dan tidak memperbarui HPP produk. Tanggal kedaluwarsa lampau ditolak, mengikuti Goods Receipt.
+
+Validasi: `MigrationStockTest` 10/101 dan Pint file terkait lulus; migration 000103 diterapkan. Handoff #4–#5 belum dikerjakan.
+
 ## Perubahan lain yang memengaruhi frontend
 - `routes/api.php` kini memuat `routes/api/inventory.php`, `routes/api/customers.php`, `routes/api/pos.php`, `routes/api/billing.php`, `routes/api/reports.php`; URL lama tidak berubah.
 - Tidak ada permission baru dan tidak ada migration baru pada tahap 2.7. Stok awal tetap memakai `inventory.adjust.approve` (ASUMSI sampai ada permission khusus).
 
 ## Riwayat
+- **2026-11-30** — **Handoff Migrasi #3 — Stok Awal:** draft stok manual/CSV, pratinjau dan impor atomik, summary, konfirmasi tahap, serta helper posting per potongan yang menunggu Handoff #5. Migration 000103 diterapkan. `MigrationStockTest` (10/101) dan Pint file terkait lulus; `postStock()` menjaga nilai ringkasan HPP default dengan menghitungnya sebelum posting. Uji klik browser belum dilakukan; Handoff #4–#5 belum dikerjakan.
 - **2026-11-30** — **Handoff Migrasi #2 — Saldo Awal Kas Besar:** draft dan konfirmasi nilai (termasuk nol), audit, endpoint status/simpan/konfirmasi, form UI, helper validasi uang, dan helper posting saldo awal yang belum dipanggil sampai Handoff #5. Laporan tidak menghitung saldo awal sebagai kas masuk/keluar. Migration 000102 diterapkan. Tes `MigrationCashTest` (8/68), `FinancialTest` (5/46), `MigrationFoundationTest` (7/41), typecheck, dan Pint terkait lulus. Handoff #3–#5 belum dikerjakan.
 - **2026-11-30** — **Fondasi Migrasi Data (Handoff 00 / #1):** tabel status per toko, izin `migration.manage`/`migration.authorize`, endpoint status/start, audit start, guard untuk penggunaan tahap berikutnya, dan penangguhan PR otomatis selama migrasi aktif. Migration tambahan membackfill permission dan pemetaan role untuk toko yang sudah ada. Tes `MigrationFoundationTest` (7/41), `RbacTest` (7/15), `SeederTest` (3/21), dan Pint file terkait lulus.
 - **2026-11-29** — `POST /api/purchase-orders/batch`: satu PO per supplier dari satu PR dalam satu transaksi atomik (satu autentikasi Owner; termin, tanggal, dan rekening dipakai bersama; sisa qty PR divalidasi kumulatif antar PO). `PurchaseOrderService::create` kini memanggil `createMany`; kunci error PO tunggal tidak berubah. Daftar PR mengembalikan `po_supplier_count`, dan urutan supplier pada endpoint ketersediaan item PO dibuat deterministik. Test baru `PurchaseOrderBatchTest` (7 test) 🟡 ditulis tetapi belum dijalankan (agent tidak punya PHP); jalankan `php artisan test --filter=PurchaseOrder` dan `PurchaseRequisitionTest`.

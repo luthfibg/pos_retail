@@ -27,6 +27,9 @@ class MigrationService
         $migration = $storeId === null
             ? null
             : DB::table('data_migrations')->where('store_id', $storeId)->first();
+        $stockLineCount = $migration === null
+            ? 0
+            : (int) DB::table('data_migration_stock_lines')->where('migration_id', $migration->id)->count();
         $status = $migration->status ?? 'not_started';
         $accessible = $storeId !== null
             && $status !== 'removed'
@@ -37,8 +40,16 @@ class MigrationService
             'accessible' => $accessible,
             'started_at' => $accessible ? $migration?->started_at : null,
             'completed_at' => $accessible ? $migration?->completed_at : null,
-            'stages' => array_map(static function (array $stage) use ($migration): array {
+            'stages' => array_map(static function (array $stage) use ($migration, $stockLineCount): array {
                 if ($stage['key'] !== 'cash') {
+                    if ($stage['key'] === 'stock') {
+                        return $stage + [
+                            'state' => $migration?->stock_confirmed_at !== null
+                                ? 'confirmed'
+                                : ($stockLineCount > 0 ? 'draft' : 'empty'),
+                        ];
+                    }
+
                     return $stage + ['state' => 'empty'];
                 }
 
