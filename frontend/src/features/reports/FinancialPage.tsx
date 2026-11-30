@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Field, inputCls } from '@/components/ui/Field';
@@ -20,6 +21,14 @@ function todayWib(): string {
   }).format(new Date());
 }
 
+function printTimestampWib(): string {
+  return new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone: 'Asia/Jakarta',
+  }).format(new Date());
+}
+
 export function FinancialPage() {
   const { can, me } = useAuth();
   const queryClient = useQueryClient();
@@ -28,9 +37,8 @@ export function FinancialPage() {
   const initialPeriod = currentMonthDateRange(today);
   const [filters, setFilters] = useState(initialPeriod);
   const [applied, setApplied] = useState(filters);
-  const [printRequest, setPrintRequest] = useState<{ id: number; period: typeof filters } | null>(null);
-  const printRequestId = useRef(0);
-  const printedRequestId = useRef<number | null>(null);
+  const [printedAt, setPrintedAt] = useState(printTimestampWib);
+  const [printError, setPrintError] = useState<string | null>(null);
   const [expense, setExpense] = useState({
     category: 'operational' as 'operational' | 'payroll',
     description: '',
@@ -44,28 +52,20 @@ export function FinancialPage() {
     queryFn: () => financialApi.report(applied),
   });
   useEffect(() => {
-    if (!printRequest) return;
-    const handleAfterPrint = () => {
-      printedRequestId.current = null;
-      setPrintRequest(null);
+    const preparePrint = () => {
+      if (document.querySelector('.financial-report-printable')) {
+        document.body.classList.add('financial-report-printing');
+      }
     };
-    window.addEventListener('afterprint', handleAfterPrint, { once: true });
-    return () => window.removeEventListener('afterprint', handleAfterPrint);
-  }, [printRequest?.id]);
-
-  useEffect(() => {
-    if (!printRequest || printedRequestId.current === printRequest.id) return;
-    if (report.isError) {
-      setPrintRequest(null);
-      return;
-    }
-    if (report.isFetching || !report.data
-      || report.data.period.date_from !== printRequest.period.date_from
-      || report.data.period.date_to !== printRequest.period.date_to) return;
-
-    printedRequestId.current = printRequest.id;
-    window.print();
-  }, [printRequest, report.data, report.isError, report.isFetching]);
+    const finishPrint = () => document.body.classList.remove('financial-report-printing');
+    window.addEventListener('beforeprint', preparePrint);
+    window.addEventListener('afterprint', finishPrint);
+    return () => {
+      window.removeEventListener('beforeprint', preparePrint);
+      window.removeEventListener('afterprint', finishPrint);
+      finishPrint();
+    };
+  }, []);
   const purchaseOrders = useQuery({
     queryKey: ['financial-purchase-orders', poPage],
     queryFn: () => financialApi.purchaseOrders(poPage),
@@ -100,9 +100,7 @@ export function FinancialPage() {
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (filters.date_from > filters.date_to) return;
-    const period = { ...filters };
-    setApplied(period);
-    setPrintRequest({ id: ++printRequestId.current, period });
+    setApplied({ ...filters });
   }
 
   function submitExpense(event: FormEvent<HTMLFormElement>) {
@@ -111,19 +109,41 @@ export function FinancialPage() {
   }
 
   const summary = report.data;
-
-  const printSummary = printRequest
-    && summary?.period.date_from === printRequest.period.date_from
-    && summary.period.date_to === printRequest.period.date_to
+  const selectedPeriodApplied = filters.date_from === applied.date_from && filters.date_to === applied.date_to;
+  const printableReport = selectedPeriodApplied && summary
+    && summary.period.date_from === applied.date_from
+    && summary.period.date_to === applied.date_to
     ? summary
     : null;
+
+  function printReport() {
+    if (!printableReport || report.isFetching || !selectedPeriodApplied) return;
+    setPrintError(null);
+    flushSync(() => setPrintedAt(printTimestampWib()));
+    document.body.classList.add('financial-report-printing');
+    try {
+      window.print();
+    } catch (error) {
+      document.body.classList.remove('financial-report-printing');
+      setPrintError(error instanceof Error ? `Gagal membuka cetak laporan: ${error.message}` : 'Gagal membuka cetak laporan.');
+    }
+  }
 
   return (
     <>
     <div className="financial-screen no-print space-y-5 p-4 sm:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Laporan Keuangan</h1>
+        <button
+          type="button"
+          disabled={!printableReport || report.isFetching || !selectedPeriodApplied}
+          onClick={printReport}
+          className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Cetak laporan
+        </button>
       </header>
+      {printError && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">{printError}</p>}
 
       <form onSubmit={applyFilters} className="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
         <Field label="Tanggal awal">
@@ -132,8 +152,8 @@ export function FinancialPage() {
         <Field label="Tanggal akhir">
           <input className={inputCls} type="date" required value={filters.date_to} onChange={(event) => setFilters({ ...filters, date_to: event.target.value })} />
         </Field>
-        <button type="submit" disabled={printRequest !== null} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60">
-          {printRequest ? 'Menyiapkan PDF…' : 'Buat laporan'}
+        <button type="submit" className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">
+          Terapkan periode
         </button>
         {filters.date_from > filters.date_to && <p role="alert" className="text-sm text-red-700 sm:col-span-2">Tanggal awal harus sebelum tanggal akhir.</p>}
       </form>
@@ -224,7 +244,7 @@ export function FinancialPage() {
         </section>
       )}
     </div>
-    {printSummary && <FinancialPrintSheet report={printSummary} storeName={me?.store?.name ?? ''} preparedBy={me?.user.name ?? ''} />}
+    {printableReport && <FinancialPrintSheet report={printableReport} storeName={me?.store?.name ?? ''} preparedBy={me?.user.name ?? ''} printedAt={printedAt} />}
     </>
   );
 }
@@ -387,13 +407,12 @@ function ReportSignatures({ preparedBy }: { preparedBy: string }) {
   );
 }
 
-function FinancialPrintSheet({ report, storeName, preparedBy }: { report: FinancialReport; storeName: string; preparedBy: string }) {
+function FinancialPrintSheet({ report, storeName, preparedBy, printedAt }: { report: FinancialReport; storeName: string; preparedBy: string; printedAt: string }) {
   const { incomeStatement, cashFlow, supplierPayments, showCents } = buildStatements(report);
-  const [printedAt] = useState(() => new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(new Date()));
   const period = periodLabel(report.period);
 
   return (
-    <div className="print-only text-black" style={{ page: 'financialReport', fontSize: '11pt' }}>
+    <div className="financial-report-printable text-black" style={{ page: 'financialReport', fontSize: '11pt' }}>
       <style>{REPORT_PAGE_CSS}</style>
       <article>
         <header className="mb-5 text-center" style={{ borderBottom: '4px double #000', paddingBottom: '0.75rem' }}>

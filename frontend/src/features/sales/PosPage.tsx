@@ -38,6 +38,7 @@ export function PosPage() {
   const newTransactionRef = useRef<HTMLButtonElement>(null);
   const qtyInputRefs = useRef(new Map<number, HTMLInputElement>());
   const restoreFullscreenRef = useRef(false);
+  const restoreFullscreenAfterPrintRef = useRef(false);
   const printingRef = useRef(false);
 
   const [lines, setLines] = useState<CartLine[]>([]);
@@ -218,10 +219,14 @@ export function PosPage() {
   }
 
   const reset = useCallback(() => {
-    if (restoreFullscreenRef.current && document.fullscreenElement !== document.documentElement) {
+    const shouldRestoreFullscreen = restoreFullscreenAfterPrintRef.current || restoreFullscreenRef.current;
+    if (shouldRestoreFullscreen && document.fullscreenElement !== document.documentElement) {
       const root = document.documentElement;
       if (typeof root.requestFullscreen === 'function') {
-        void root.requestFullscreen().catch((error: unknown) => {
+        void root.requestFullscreen().then(() => {
+          restoreFullscreenRef.current = true;
+          restoreFullscreenAfterPrintRef.current = false;
+        }).catch((error: unknown) => {
           const detail = error instanceof Error ? ` ${error.message}` : '';
           setFullscreenError(`Tidak dapat mengaktifkan kembali mode layar penuh.${detail}`);
         });
@@ -236,6 +241,7 @@ export function PosPage() {
 
   async function toggleFullscreen() {
     setFullscreenError(null);
+    restoreFullscreenAfterPrintRef.current = false;
     try {
       if (document.fullscreenElement === document.documentElement) {
         await document.exitFullscreen();
@@ -292,6 +298,7 @@ export function PosPage() {
   function printReceipt() {
     if (!done || printingRef.current) return;
     if (document.fullscreenElement === document.documentElement) restoreFullscreenRef.current = true;
+    restoreFullscreenAfterPrintRef.current = restoreFullscreenRef.current;
     setPrintError(null);
     printingRef.current = true;
     const finishPrinting = () => {
