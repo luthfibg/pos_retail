@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\BuildsPurchasing;
 use Tests\SeededTestCase;
@@ -117,6 +118,64 @@ class FinancialTest extends SeededTestCase
             ->assertJsonPath('data.profit.payroll_expenses', '150.00')
             ->assertJsonPath('data.profit.net_profit', '-250.00')
             ->assertJsonPath('data.supplier_payments', '500.00');
+    }
+
+    public function test_net_profit_stays_zero_until_operating_cost_or_payroll_is_recorded(): void
+    {
+        $this->fundMainCash('1000.00');
+        $productId = $this->product();
+        $shiftId = DB::table('cash_shifts')->insertGetId([
+            'store_id' => $this->storeId(),
+            'doc_number' => 'SHIFT-FINANCIAL-PROFIT',
+            'register_id' => DB::table('registers')->where('store_id', $this->storeId())->value('id'),
+            'cashier_id' => $this->cashier->id,
+            'opening_balance' => '0.00',
+            'status' => 'closed',
+            'opened_at' => now('UTC')->subHour(),
+        ]);
+        $today = now('Asia/Jakarta')->toDateString();
+        $saleId = DB::table('sales')->insertGetId([
+            'store_id' => $this->storeId(),
+            'doc_number' => 'SALE-FINANCIAL-PROFIT',
+            'shift_id' => $shiftId,
+            'cashier_id' => $this->cashier->id,
+            'payment_mode' => 'cash',
+            'subtotal' => '300.00',
+            'discount_total' => '0.00',
+            'tax_amount' => '0.00',
+            'total' => '300.00',
+            'billing_status' => 'not_applicable',
+            'idempotency_key' => (string) Str::uuid(),
+            'posted_at' => now('UTC')->format('Y-m-d H:i:s'),
+        ]);
+        DB::table('sale_items')->insert([
+            'sale_id' => $saleId,
+            'product_id' => $productId,
+            'qty' => '1.000',
+            'unit_price' => '300.00',
+            'discount_amount' => '0.00',
+            'line_total' => '300.00',
+            'cost_snapshot' => '100.0000',
+        ]);
+
+        $this->getJson("/api/financial/report?date_from={$today}&date_to={$today}")
+            ->assertOk()
+            ->assertJsonPath('data.profit.gross_profit', '200.00')
+            ->assertJsonPath('data.profit.operating_expenses', '0.00')
+            ->assertJsonPath('data.profit.payroll_expenses', '0.00')
+            ->assertJsonPath('data.profit.net_profit', '0.00');
+
+        $this->postJson('/api/financial/expenses', [
+            'category' => 'operational',
+            'description' => 'Biaya operasional uji',
+            'amount' => '50.00',
+        ])->assertCreated();
+
+        $this->getJson("/api/financial/report?date_from={$today}&date_to={$today}")
+            ->assertOk()
+            ->assertJsonPath('data.profit.gross_profit', '200.00')
+            ->assertJsonPath('data.profit.operating_expenses', '50.00')
+            ->assertJsonPath('data.profit.net_profit', '150.00');
     }
 
     public function test_financial_report_is_restricted_and_owner_cannot_record_expenses(): void

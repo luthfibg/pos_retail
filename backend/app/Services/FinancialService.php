@@ -60,6 +60,9 @@ class FinancialService
 
         $profit = $this->reports->profit($storeId, $filters);
         $grossProfit = Decimal::money((string) $profit['total_gross_profit']);
+        $netProfit = $operatingExpenses === 0 && $payrollExpenses === 0
+            ? 0
+            : $grossProfit - $operatingExpenses - $payrollExpenses - $returnLosses;
 
         return [
             'period' => $filters,
@@ -75,7 +78,7 @@ class FinancialService
                 'operating_expenses' => Decimal::moneyString($operatingExpenses),
                 'payroll_expenses' => Decimal::moneyString($payrollExpenses),
                 'approved_return_losses' => Decimal::moneyString($returnLosses),
-                'net_profit' => Decimal::moneyString($grossProfit - $operatingExpenses - $payrollExpenses - $returnLosses),
+                'net_profit' => Decimal::moneyString($netProfit),
             ],
             'supplier_payments' => Decimal::moneyString($supplierPayments),
         ];

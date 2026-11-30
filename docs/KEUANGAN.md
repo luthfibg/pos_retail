@@ -13,7 +13,7 @@
 - Periode menggunakan tanggal WIB dan dapat dicetak.
 - Arus kas dan saldo berasal dari ledger Kas Besar.
 - Laba kotor memakai laporan penjualan dan snapshot HPP yang sudah ada.
-- Laba bersih = laba kotor - biaya operasional - gaji - nilai retur supplier yang sudah disetujui untuk write-off. Retur yang baru ditolak supplier belum dihitung sebagai kerugian.
+- Laba bersih tetap Rp 0 sampai biaya operasional atau gaji dicatat. Setelah ada biaya tersebut, laba bersih = laba kotor - biaya operasional - gaji - nilai retur supplier yang sudah disetujui untuk write-off. Retur yang baru ditolak supplier belum dihitung sebagai kerugian.
 - Pembayaran PO ditampilkan sebagai arus kas keluar, tetapi tidak dikurangkan lagi dari laba bersih karena HPP sudah diperhitungkan pada laba kotor.
 
 ## Akses
