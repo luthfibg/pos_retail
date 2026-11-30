@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/lib/api/client';
 import { migrationApi, productApi } from '@/lib/api/endpoints';
@@ -414,7 +413,6 @@ export function MigrationStockStage() {
                     }
                   }}
                 />
-                <p className="mt-1 text-xs text-slate-500">Tanggal GS1 AI (17) akan diisi otomatis bila tersedia.</p>
               </Field>
             )}
             <Field label="Produk" error={draftErrors.product ?? (showDraftErrors ? localErrors.product : undefined)}>
@@ -520,13 +518,12 @@ export function MigrationStockStage() {
                 <input type="file" accept=".csv,text/csv" className="sr-only" onChange={selectCsvFile} />
               </label>
               <a
-                href="data:text/csv;charset=utf-8,sku%2Cqty%2Cunit_cost%2Cexpiry_date%0D%0A"
+                href="data:text/csv;charset=utf-8,%EF%BB%BFsku%3Bqty%3Bunit_cost%3Bexpiry_date%0D%0A"
                 download="templat-stok-awal.csv"
                 className="text-sm text-slate-700 underline"
               >
                 Unduh templat CSV
               </a>
-              <Link to="/products" className="text-sm text-slate-700 underline">Tambah produk baru</Link>
               {importFileName && <span className="text-sm text-slate-500">{importFileName}</span>}
             </div>
           )}
