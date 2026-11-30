@@ -19,7 +19,7 @@ export function ExpiryAlertSnackbar() {
   if (query.error) {
     return (
       <div className="sticky top-0 z-30 px-4 pt-3">
-        <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-white p-3 shadow-md">
+        <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-3 shadow-md">
           <div className="min-w-0 flex-1"><ErrorNotice error={query.error} /></div>
           <button
             type="button"
@@ -56,7 +56,7 @@ export function ExpiryAlertSnackbar() {
           type="button"
           aria-label="Tutup pengingat kedaluwarsa"
           onClick={() => setDismissed(true)}
-          className="shrink-0 rounded px-2 py-1 text-sm hover:bg-black/5"
+          className="shrink-0 rounded px-2 py-1 text-sm hover:bg-slate-900/5"
         >
           Tutup
         </button>
