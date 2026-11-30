@@ -3,17 +3,12 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { groupSections, sectionFromHash, visibleSections, type SectionId, type SettingsSection } from './settingsSections';
 
-const AdminModel = lazy(() => import('./AdminModelSettingsPage').then((module) => ({ default: module.AdminModelSettingsPage })));
 const StoreName = lazy(() => import('./StoreNameSettingsPage').then((module) => ({ default: module.StoreNameSettingsPage })));
-const Warehouse = lazy(() => import('./WarehouseSettingsPage').then((module) => ({ default: module.WarehouseSettingsPage })));
 const StockMonitoring = lazy(() => import('./StockMonitoringSettingsPage').then((module) => ({ default: module.StockMonitoringSettingsPage })));
-const PurchaseOrderSuppliers = lazy(() => import('./PurchaseOrderSupplierSettingsPage').then((module) => ({ default: module.PurchaseOrderSupplierSettingsPage })));
 const PurchaseOrderOwner = lazy(() => import('./PurchaseOrderOwnerSettingsPage').then((module) => ({ default: module.PurchaseOrderOwnerSettingsPage })));
-const InventoryMenus = lazy(() => import('./InventoryMenuSettingsPage').then((module) => ({ default: module.InventoryMenuSettingsPage })));
 const BankAccounts = lazy(() => import('./BankAccountsSettingsPage').then((module) => ({ default: module.BankAccountsSettingsPage })));
 const StockAuthority = lazy(() => import('./StockAuthoritySettingsPage').then((module) => ({ default: module.StockAuthoritySettingsPage })));
 const Vat = lazy(() => import('@/features/pricing/VatSettingsPage').then((module) => ({ default: module.VatSettingsPage })));
-const Discounts = lazy(() => import('@/features/pricing/DiscountsPage').then((module) => ({ default: module.DiscountsPage })));
 const FloatPolicy = lazy(() => import('@/features/shifts/FloatPolicyPage').then((module) => ({ default: module.FloatPolicyPage })));
 const Users = lazy(() => import('@/features/users/UsersPage').then((module) => ({ default: module.UsersPage })));
 const ApprovalAuth = lazy(() => import('./ApprovalAuthSettingsPage').then((module) => ({ default: module.ApprovalAuthSettingsPage })));
@@ -24,18 +19,15 @@ const AnnualReceivable = lazy(() => import('./AnnualReceivableSettingsPage').the
 function SectionBody({ id }: { id: SectionId }) {
   switch (id) {
     case 'store-name': return <StoreName embedded />;
-    case 'admin-model': return <AdminModel embedded />;
-    case 'warehouse': return <Warehouse embedded />;
+    case 'admin-model':
+    case 'warehouse': return null;
     case 'stock-monitoring': return <StockMonitoring embedded />;
-    case 'purchase-order-suppliers': return <PurchaseOrderSuppliers embedded />;
     case 'purchase-order-owner': return <PurchaseOrderOwner embedded />;
-    case 'inventory-menus': return <InventoryMenus embedded />;
     case 'bank-accounts': return <BankAccounts embedded />;
     case 'stock-authority': return <StockAuthority embedded />;
     case 'opname': return <Opname embedded />;
     case 'annual-receivable': return <AnnualReceivable embedded />;
     case 'vat': return <Vat embedded />;
-    case 'discounts': return <Discounts embedded />;
     case 'float-policy': return <FloatPolicy embedded />;
     case 'registers': return <Registers embedded />;
     case 'users': return <Users embedded />;
@@ -168,21 +160,29 @@ function SectionCard({ section, open, mounted, onToggle }: { section: SettingsSe
   return (
     <section id={`section-${section.id}`} className="scroll-mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
       <h2>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={onToggle}
-          className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left hover:bg-slate-50"
-        >
-          <span>
-            <span className="block text-base font-semibold">{section.title}</span>
-            <span className="mt-0.5 block text-sm font-normal text-slate-600">{section.description}</span>
-          </span>
-          <span aria-hidden className="shrink-0 text-lg text-slate-500">{open ? '−' : '+'}</span>
-        </button>
+        {section.disabled ? (
+          <div className="flex items-start justify-between gap-4 px-5 py-4">
+            <SectionHeading section={section} />
+            <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">Dinonaktifkan</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={panelId}
+            onClick={onToggle}
+            className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left hover:bg-slate-50"
+          >
+            <SectionHeading section={section} />
+            <span aria-hidden className="shrink-0 text-lg text-slate-500">{open ? '−' : '+'}</span>
+          </button>
+        )}
       </h2>
-      {mounted && (
+      {section.disabled ? (
+        <div className="border-t border-slate-200 bg-slate-50 px-5 py-4 text-sm text-slate-600">
+          Pengaturan ini dinonaktifkan dan tidak dapat diubah dari halaman Pengaturan.
+        </div>
+      ) : mounted && (
         <div id={panelId} hidden={!open} className="border-t border-slate-200 bg-slate-50 p-5">
           <Suspense fallback={<p className="text-sm text-slate-500">Memuat…</p>}>
             <SectionBody id={section.id} />
@@ -190,5 +190,14 @@ function SectionCard({ section, open, mounted, onToggle }: { section: SettingsSe
         </div>
       )}
     </section>
+  );
+}
+
+function SectionHeading({ section }: { section: SettingsSection }) {
+  return (
+    <span>
+      <span className="block text-base font-semibold">{section.title}</span>
+      <span className="mt-0.5 block text-sm font-normal text-slate-600">{section.description}</span>
+    </span>
   );
 }

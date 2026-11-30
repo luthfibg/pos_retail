@@ -47,11 +47,19 @@ describe('sidebar navigation', () => {
     expect(groups.flatMap((group) => group.items.map((item) => item.to))).toEqual(['/settings']);
   });
 
-  it('hides store settings from Admin even when Admin has settings permissions', () => {
+  it('shows store settings to Admin when they have settings permissions', () => {
     const groups = getVisibleNavGroups(() => true, true, undefined, ['Admin']);
     const paths = groups.flatMap((group) => group.items.map((item) => item.to));
 
-    expect(paths).not.toContain('/settings');
+    expect(paths).toContain('/settings');
+  });
+
+  it('places discount management in Inventory for users with discount permission', () => {
+    const groups = getVisibleNavGroups((permission) => permission === 'discount.manage', false, undefined, ['Owner']);
+    const inventory = groups.find((group) => group.label === 'Inventory');
+
+    expect(inventory?.items.map((item) => item.to)).toContain('/discounts');
+    expect(groups.some((group) => group.label === 'Pengaturan')).toBe(false);
   });
 
   it('keeps only groups with at least one permitted menu', () => {

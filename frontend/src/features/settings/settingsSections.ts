@@ -2,7 +2,7 @@
  * Daftar bagian layar Pengaturan. Satu sumber untuk: isi layar, indeks kategori, izin akses, dan pengalihan rute lama.
  * Izin hanya untuk tampilan; backend tetap penentu akhir.
  */
-export type SectionId = 'store-name' | 'admin-model' | 'warehouse' | 'stock-monitoring' | 'purchase-order-suppliers' | 'purchase-order-owner' | 'inventory-menus' | 'bank-accounts' | 'stock-authority' | 'opname' | 'registers' | 'vat' | 'discounts' | 'float-policy' | 'users' | 'approval-auth' | 'annual-receivable';
+export type SectionId = 'store-name' | 'admin-model' | 'warehouse' | 'stock-monitoring' | 'purchase-order-owner' | 'bank-accounts' | 'stock-authority' | 'opname' | 'registers' | 'vat' | 'float-policy' | 'users' | 'approval-auth' | 'annual-receivable';
 export type GroupId = 'store' | 'inventory' | 'sales' | 'cash' | 'accounts' | 'billing';
 
 export interface SettingsSection {
@@ -14,11 +14,12 @@ export interface SettingsSection {
   keywords: string[];
   /** Bagian kecil terbuka sejak awal; daftar besar (diskon, pengguna) tertutup sampai dibuka. */
   defaultOpen: boolean;
+  disabled?: boolean;
 }
 
 export const GROUPS: ReadonlyArray<{ id: GroupId; label: string }> = [
   { id: 'store', label: 'Toko' },
-  { id: 'inventory', label: 'Penghitungan stok' },
+  { id: 'inventory', label: 'Inventory' },
   { id: 'sales', label: 'Penjualan & harga' },
   { id: 'cash', label: 'Kas' },
   { id: 'accounts', label: 'Akun' },
@@ -32,12 +33,12 @@ export const SECTIONS: ReadonlyArray<SettingsSection> = [
     keywords: ['nama', 'identitas', 'retail', 'toko'],
   },
   {
-    id: 'admin-model', group: 'store', title: 'Pembagian tugas toko', permission: 'settings.manage', defaultOpen: true,
+    id: 'admin-model', group: 'store', title: 'Pembagian tugas toko', permission: 'settings.manage', defaultOpen: false, disabled: true,
     description: 'Pilih apakah semua tugas dikelola Admin dan Kasir, atau dibagi ke peran Keuangan, Pembelian, Pembukuan, dan Pemilik toko.',
     keywords: ['role', 'peran', 'owner', 'finance', 'purchasing', 'accounting', 'admin'],
   },
   {
-    id: 'warehouse', group: 'store', title: 'Gudang', permission: 'settings.manage', defaultOpen: true,
+    id: 'warehouse', group: 'store', title: 'Gudang', permission: 'settings.manage', defaultOpen: false, disabled: true,
     description: 'Aktifkan lokasi Gudang untuk penerimaan barang dan transfer stok.',
     keywords: ['lokasi', 'stok', 'transfer'],
   },
@@ -47,19 +48,9 @@ export const SECTIONS: ReadonlyArray<SettingsSection> = [
     keywords: ['inventory', 'stok', 'minimum', 'menipis', 'pembelian', 'restock', 'isi ulang', 'permintaan otomatis'],
   },
   {
-    id: 'purchase-order-suppliers', group: 'store', title: 'Pemasok pesanan pembelian', permission: 'settings.manage', defaultOpen: false,
-    description: 'Pilih pemasok untuk pesanan pembelian (PO), baik dari data produk maupun daftar pemasok aktif.',
-    keywords: ['supplier po', 'supplier', 'pembelian', 'purchase order', 'po', 'produk', 'otomatis'],
-  },
-  {
     id: 'purchase-order-owner', group: 'store', title: 'Pemilik toko untuk persetujuan pembelian', permission: 'settings.manage', defaultOpen: false,
     description: 'Pilih akun pemilik toko yang mengonfirmasi permintaan pembelian dan namanya dicantumkan pada pesanan.',
     keywords: ['nama owner', 'owner', 'nama', 'akun', 'persetujuan', 'pembelian', 'purchase order', 'po'],
-  },
-  {
-    id: 'inventory-menus', group: 'store', title: 'Menu stok', permission: 'settings.manage', defaultOpen: false,
-    description: 'Pilih menu stok awal toko dan pemindahan stok yang ingin ditampilkan.',
-    keywords: ['inventory', 'stok eksisting', 'stok awal', 'transfer', 'menu'],
   },
   {
     id: 'bank-accounts', group: 'store', title: 'Rekening bank', permission: 'settings.manage', defaultOpen: false,
@@ -80,11 +71,6 @@ export const SECTIONS: ReadonlyArray<SettingsSection> = [
     id: 'vat', group: 'sales', title: 'PPN', permission: 'settings.manage', defaultOpen: true,
     description: 'Tarif PPN, status harga sudah termasuk PPN, dan tanggal berlaku.',
     keywords: ['pajak', 'pkp', 'tarif', 'invoice'],
-  },
-  {
-    id: 'discounts', group: 'sales', title: 'Diskon', permission: 'discount.manage', defaultOpen: false,
-    description: 'Diskon produk atau kategori yang berlaku otomatis di kasir.',
-    keywords: ['promo', 'potongan', 'harga'],
   },
   {
     id: 'float-policy', group: 'cash', title: 'Uang yang disisakan di laci', permission: 'float.configure', defaultOpen: true,
@@ -126,7 +112,6 @@ export const LEGACY_REDIRECTS: Record<string, SectionId> = {
   '/settings/warehouse': 'warehouse',
   '/settings/stock-authority': 'stock-authority',
   '/settings/vat': 'vat',
-  '/discounts': 'discounts',
   '/settings/float-policy': 'float-policy',
   '/users': 'users',
 };

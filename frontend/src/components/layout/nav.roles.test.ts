@@ -69,6 +69,7 @@ describe('menu per role (model standar retail)', () => {
   it('Owner melihat persetujuan, kebijakan, pengaturan, dan model administrasi', () => {
     const owner = menuFor('Owner');
     expect(owner).toContain('/settings');
+    expect(owner).toContain('/discounts');
     expect(owner).not.toContain('/inventory/opening');
     expect(owner).toContain('/purchase-requisitions');
     expect(owner).toContain('/supplier-returns');
@@ -143,7 +144,7 @@ describe('urutan sidebar mengikuti urutan grup yang ditetapkan', () => {
     expect(sidebarFor(PERMISSIONS.Owner ?? [], undefined, ['Owner'])).toEqual([
       'Dashboard',
       'Permintaan Pembelian',
-      'Inventory > Stok Barang, Retur Barang, Stok Opname, Pergerakan Stok',
+      'Inventory > Stok Barang, Diskon, Retur Barang, Stok Opname, Pergerakan Stok',
       'Keuangan > Laporan Kasir Jaga, Laporan Keuangan',
       'Data Debitur',
       'Pengaturan',
@@ -154,10 +155,11 @@ describe('urutan sidebar mengikuti urutan grup yang ditetapkan', () => {
     expect(sidebarFor('all', true, ['Admin'])).toEqual([
       'Dashboard',
       'Permintaan Pembelian',
-      'Inventory > Stok Barang, Retur Barang, Stok Opname, Pergerakan Stok',
+      'Inventory > Stok Barang, Diskon, Retur Barang, Stok Opname, Pergerakan Stok',
       'Data struk penjualan',
       'Keuangan > Laporan Kasir Jaga, Setoran Masuk, Laporan Piutang, Laporan Keuangan',
       'Data Master > Kategori, Supplier, Data Debitur',
+      'Pengaturan',
       'Panduan',
     ]);
   });

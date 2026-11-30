@@ -244,7 +244,7 @@ export const KASIR_SECTIONS: GuideSection[] = [
     menu: { to: '/inventory/transfers', label: 'Transfer Stok' },
     keywords: ['transfer', 'lokasi', 'gudang', 'rak', 'pindah'],
     blocks: [
-      { kind: 'note', tone: 'info', text: 'Tersembunyi sejak awal. Aktifkan di Pengaturan > Menu stok.' },
+      { kind: 'note', tone: 'info', text: 'Menu hanya tampil jika tersedia untuk toko. Pengaturan tampil/sembunyi menu sudah dihapus.' },
       {
         kind: 'steps',
         items: [

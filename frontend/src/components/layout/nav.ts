@@ -59,6 +59,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/goods-receipts', label: 'Penerimaan Barang', permission: 'goods_receipt.create', cashierOnly: true },
       { to: '/products', label: 'Stok Barang', permission: 'inventory.view' },
+      { to: '/discounts', label: 'Diskon', permission: 'discount.manage' },
       { to: '/supplier-returns', label: 'Retur Barang', permission: ['supplier_return.create', 'inventory.adjust.approve'] },
       { to: '/inventory/opening', label: 'Stok Eksisting Toko', permission: 'inventory.opening_balance' },
       { to: '/inventory/transfers', label: 'Transfer Stok', permission: 'stock_transfer.create' },
@@ -95,7 +96,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Pengaturan',
     // Satu layar untuk semua pengaturan; bagiannya tampil sesuai izin (lihat features/settings/settingsSections.ts).
     items: [
-      { to: '/settings', label: 'Pengaturan', permission: SETTINGS_PERMISSIONS, hiddenRoles: ['Admin'] },
+      { to: '/settings', label: 'Pengaturan', permission: SETTINGS_PERMISSIONS, hiddenRoles: [''] },
       { to: '/cashier-settings', label: 'Pengaturan', roles: ['Kasir'] },
     ],
   },

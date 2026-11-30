@@ -102,7 +102,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
           'Pengaturan > PPN: isi tarif dan status harga.',
           'Data Master > Kategori, lalu Supplier.',
           'Stok Barang > Produk baru: isi supplier, harga jual, Harga Modal, batas stok; status Aktif.',
-          'Stok awal: aktifkan menu Stok awal toko di Pengaturan > Menu stok.',
+          'Jika menu Stok Eksisting Toko tersedia, catat jumlah stok awal sebelum mulai berjualan.',
           'Data Debitur: daftarkan debitur, isi batas kredit.',
           'Laporan Piutang > Tagihan Bulan Berjalan: Buka periode.',
         ],
@@ -303,7 +303,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
     menu: { to: '/inventory/opening', label: 'Stok Eksisting Toko' },
     keywords: ['stok awal', 'opening', 'saldo awal', 'menu inventory'],
     blocks: [
-      { kind: 'note', tone: 'info', text: 'Tersembunyi sejak awal. Aktifkan di Pengaturan > Menu stok.' },
+      { kind: 'note', tone: 'info', text: 'Menu hanya tampil jika tersedia untuk toko. Pengaturan tampil/sembunyi menu sudah dihapus.' },
       {
         kind: 'steps',
         items: [
@@ -328,7 +328,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
     menu: { to: '/inventory/transfers', label: 'Transfer Stok' },
     keywords: ['transfer', 'lokasi', 'gudang', 'rak', 'pindah'],
     blocks: [
-      { kind: 'note', tone: 'info', text: 'Tersembunyi sejak awal. Aktifkan di Pengaturan > Menu stok.' },
+      { kind: 'note', tone: 'info', text: 'Menu hanya tampil jika tersedia untuk toko. Pengaturan tampil/sembunyi menu sudah dihapus.' },
       {
         kind: 'steps',
         items: [
@@ -734,17 +734,14 @@ const ADMIN_SECTIONS: GuideSection[] = [
         kind: 'table', title: 'Bagian', head: ['Bagian', 'Fungsi'],
         rows: [
           ['Nama toko', 'Nama toko yang tampil'],
-          ['Pembagian tugas toko', 'Toko sederhana atau toko dengan pembagian tugas'],
-          ['Gudang', 'Aktif atau nonaktif'],
+          ['Pembagian tugas toko', 'Dinonaktifkan sementara; tidak dapat diubah dari Pengaturan'],
+          ['Gudang', 'Pengaturan dinonaktifkan sementara'],
           ['Pemantauan stok', 'Batas stok untuk permintaan pembelian otomatis'],
-          ['Pemasok pesanan pembelian', 'Cara memilih pemasok untuk pesanan pembelian'],
           ['Pemilik toko untuk persetujuan pembelian', 'Akun yang menyetujui permintaan pembelian'],
-          ['Menu stok', 'Tampilkan menu stok awal dan pemindahan stok'],
           ['Rekening bank', 'Rekening pada pesanan pembelian, maks. 5; saldo tidak disimpan'],
           ['Akses untuk mengelola stok', 'Peran yang boleh melakukan kegiatan stok'],
           ['Penghitungan stok', 'Jumlah stok di sistem, pengingat, dan persetujuan hasil hitung'],
           ['PPN', 'Tarif, status harga, tanggal berlaku'],
-          ['Diskon', 'Diskon produk atau kategori'],
           ['Uang yang disisakan di laci', 'Jumlah yang ditinggalkan dan disetorkan saat kasir jaga ditutup'],
           ['Mesin kasir', 'Mesin dan laci kas'],
           ['Pengguna', 'Akun, peran, status, dan sandi'],
@@ -776,29 +773,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
     menu: { to: '/settings#admin-model', label: 'Pengaturan > Pembagian tugas toko' },
     keywords: ['simple', 'standar retail', 'owner', 'finance', 'purchasing', 'accounting', 'role'],
     blocks: [
-      {
-        kind: 'table', head: ['Pembagian tugas', 'Peran'],
-        rows: [
-          ['Toko sederhana', 'Admin dan Kasir'],
-          ['Toko dengan pembagian tugas', 'Kasir, Keuangan (Finance), Pembelian (Purchasing), Pembukuan (Accounting), Pemilik toko (Owner)'],
-        ],
-      },
-      {
-        kind: 'steps', title: 'Beralih model',
-        items: [
-          'Pilih pembagian tugas yang diinginkan dan periksa akun yang perlu disiapkan.',
-          'Pastikan setiap peran yang diminta memiliki akun aktif.',
-          'Klik Beralih, centang Saya mengerti dampak perubahan ini, lalu konfirmasi.',
-        ],
-      },
-      {
-        kind: 'list', title: 'Aturan',
-        items: [
-          'Saat beralih, akun Admin dan Pemilik toko (Owner) akan saling menggantikan.',
-          'Perubahan berlaku seketika. Menu dan akses semua pengguna, termasuk Anda, mengikuti peran baru.',
-          'Panduan ini untuk Admin pada toko sederhana.',
-        ],
-      },
+      { kind: 'note', tone: 'info', text: 'Bagian ini sedang dinonaktifkan. Pembagian tugas toko tidak dapat diubah dari Pengaturan.' },
     ],
   },
   {
@@ -930,7 +905,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
   },
   {
     id: 'ppn-diskon', group: 'pengaturan', title: 'PPN dan Diskon',
-    menu: { to: '/settings#vat', label: 'Pengaturan > PPN' },
+    menu: { to: '/discounts', label: 'Inventory > Diskon' },
     keywords: ['ppn', 'pajak', 'pkp', 'diskon', 'promo', 'potongan'],
     blocks: [
       {
@@ -964,16 +939,14 @@ const ADMIN_SECTIONS: GuideSection[] = [
   {
     id: 'pengaturan-lain', group: 'pengaturan', title: 'Pengaturan lain',
     menu: { to: '/settings', label: 'Pengaturan' },
-    keywords: ['gudang', 'rekening', 'bank', 'opname', 'menu inventory', 'owner po', 'supplier po'],
+    keywords: ['gudang', 'rekening', 'bank', 'opname', 'owner po'],
     blocks: [
       {
         kind: 'table', head: ['Bagian', 'Cara'],
         rows: [
-          ['Gudang', 'Klik Aktifkan Gudang atau Nonaktifkan Gudang, konfirmasi.'],
-          ['Menu stok', 'Centang Stok awal toko dan Pemindahan stok, lalu klik Simpan pengaturan.'],
+          ['Gudang', 'Pengaturan ini sedang dinonaktifkan.'],
           ['Rekening bank', 'Isi Nama bank, Nama pemilik rekening, Nomor rekening. Maks. 5 termasuk yang nonaktif. Centang Aktif untuk dipilih pada PO.'],
           ['Akun pemilik toko untuk pembelian', 'Pilih akun pemilik toko yang menyetujui permintaan pembelian.'],
-          ['Pemasok pesanan pembelian', 'Pilih pemasok dari daftar atau gunakan pemasok yang tercatat pada barang.'],
           ['Penghitungan stok', 'Atur tampilan jumlah stok di sistem, pengingat, dan batas persetujuan hasil hitung.'],
           ['Nama toko', 'Ubah nama, simpan.'],
           ['Laporan piutang tahunan', 'Isi Bulan dan tanggal cetak, simpan.'],
@@ -1035,7 +1008,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
         kind: 'table', head: ['Gejala', 'Periksa'],
         rows: [
           ['Buat PO tidak aktif', 'Nama Owner PO, Rekening, Supplier, item, Jumlah hari TOP.'],
-          ['Menu stok awal atau pemindahan stok tidak ada', 'Pengaturan > Menu stok.'],
+          ['Menu stok awal atau pemindahan stok tidak ada', 'Menu ini tidak tersedia untuk toko; minta bantuan pengelola aplikasi.'],
           ['Kredit ditolak', 'Batas kredit debitur, periode tagihan terbuka, Batas habis.'],
           ['Produk tidak dapat dijual', 'Status Menunggu harga: isi harga, set Aktif.'],
           ['Lanjutkan opname nonaktif', 'Masih ada produk belum dihitung.'],

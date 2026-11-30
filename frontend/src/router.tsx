@@ -16,6 +16,7 @@ import { PosPage } from '@/features/sales/PosPage';
 const SalesHistoryPage = lazy(() => import('@/features/sales/SalesHistoryPage').then((module) => ({ default: module.SalesHistoryPage })));
 const CashierSettingsPage = lazy(() => import('@/features/sales/CashierSettingsPage').then((module) => ({ default: module.CashierSettingsPage })));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })));
+const DiscountsPage = lazy(() => import('@/features/pricing/DiscountsPage').then((module) => ({ default: module.DiscountsPage })));
 import { LEGACY_REDIRECTS, SETTINGS_PERMISSIONS } from '@/features/settings/settingsSections';
 import { GUIDE_ROLES } from '@/features/guide/guideContent';
 const GuidePage = lazy(() => import('@/features/guide/GuidePage').then((module) => ({ default: module.GuidePage })));
@@ -93,6 +94,10 @@ export const router = createBrowserRouter([
           {
             element: <RequirePermission permission="inventory.view" />,
             children: [{ path: 'products', element: <ProductsPage /> }],
+          },
+          {
+            element: <RequirePermission permission="discount.manage" />,
+            children: [{ path: 'discounts', element: <LazyPage><DiscountsPage /></LazyPage> }],
           },
           {
             element: <RequirePermission permission="category.manage" />,

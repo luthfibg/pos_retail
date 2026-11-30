@@ -54,9 +54,9 @@ export function PurchaseOrderSupplierSettingsPage({ embedded = false }: { embedd
             aria-label="Memilih pemasok otomatis dari data barang"
             disabled={mutation.isPending}
             onClick={() => mutation.mutate(automatic ? 'manual' : 'product')}
-            className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-60 ${automatic ? 'bg-blue-700' : 'bg-slate-300'}`}
+            className={`relative h-7 w-12 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 disabled:opacity-60 ${automatic ? 'bg-slate-900' : 'bg-slate-300'}`}
           >
-            <span className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-transform ${automatic ? 'translate-x-6' : 'translate-x-1'}`} />
+            <span className={`pointer-events-none absolute left-1 top-1 h-5 w-5 rounded-full bg-white transition-transform ${automatic ? 'translate-x-5' : 'translate-x-0'}`} />
           </button>
         </div>
         {mutation.isPending && <p className="text-sm text-slate-500">Menyimpan…</p>}
