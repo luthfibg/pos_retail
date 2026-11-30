@@ -159,9 +159,9 @@ Validasi: `MigrationCashTest` 8/68, `FinancialTest` 5/46, `MigrationFoundationTe
 
 ### Migrasi Data — Handoff #3: Stok Awal
 
-Admin dapat menyusun draft stok awal manual atau melalui CSV, melihat ringkasan nilai stok, dan mengonfirmasi tahap tanpa mengubah saldo nyata. Impor menyediakan pratinjau dan validasi nomor baris; bila ada galat, tidak ada baris berkas yang disimpan. Perubahan draft setelah konfirmasi membuka kembali tahap. Migration 000103 telah diterapkan. `MigrationStockService::postStock()` memvalidasi ulang dan memanggil jalur `InventoryService::openingBalance()` per maksimal 200 baris, untuk dipakai saat Handoff #5.
+Admin dapat menyusun draft stok awal terutama dengan scanner, dengan pencarian manual dan CSV sebagai alternatif. GS1 AI (01) mengenali GTIN dan AI (17) mengisi tanggal kedaluwarsa; bila tidak ada tanggal dalam barcode, pengguna mengisinya manual untuk produk yang mewajibkan. `Enter` melanjutkan langkah scan/tanggal/qty/simpan. Impor menyediakan pratinjau dan validasi nomor baris; bila ada galat, tidak ada baris berkas yang disimpan. Perubahan draft setelah konfirmasi membuka kembali tahap. Migration 000103 telah diterapkan. `MigrationStockService::postStock()` memvalidasi ulang dan memanggil jalur `InventoryService::openingBalance()` per maksimal 200 baris, untuk dipakai saat Handoff #5.
 
-Validasi: `MigrationStockTest` 10/101, Pint terkait, `npm run typecheck`, dan 7 tes frontend terarah lulus. Build produksi dan uji klik browser tidak dijalankan untuk Handoff #3. Handoff #4–#5 tetap di luar cakupan.
+Validasi: `MigrationStockTest` 10/101, Pint terkait, `npm run typecheck`, build, dan 12 tes frontend terarah lulus. Build memberi peringatan chunk utama 592.94 kB. Uji klik browser belum dilakukan; Handoff #4–#5 tetap di luar cakupan.
 
 ---
 

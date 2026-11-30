@@ -1,10 +1,10 @@
 # HANDOFF MIGRASI #3 — Tab 2: Stok Awal
 
-Proyek: POS Retail SMK · Seri: Migrasi Data (Handoff #3 dari 5) · Dibuat: 30 November 2026 · Status: siap dikerjakan setelah Handoff #1 selesai (boleh paralel dengan #2) · Baca dulu: `HANDOFF_MIGRASI_00_gambaran-dan-urutan.md`
+Proyek: POS Retail SMK · Seri: Migrasi Data (Handoff #3 dari 5) · Dibuat: 30 November 2026 · Status: implementasi selesai; uji klik scanner masih diperlukan · Baca dulu: `HANDOFF_MIGRASI_00_gambaran-dan-urutan.md`
 
 ## 0. Ringkasan
 
-Tab kedua: admin menyusun **daftar stok awal** per produk (jumlah, HPP per unit, tanggal kedaluwarsa bila produknya melacak kedaluwarsa), lewat input manual atau **impor CSV**. Semua baris disimpan sebagai **draft**; baru menjadi saldo stok saat **Selesaikan Migrasi** (Handoff #5), lewat `InventoryService::openingBalance` yang sudah ada. Selama draft, stok produk belum berubah dan PR otomatis tidak terpicu.
+Tab kedua: admin menyusun **daftar stok awal** per produk (jumlah, HPP per unit, tanggal kedaluwarsa bila produknya melacak kedaluwarsa), terutama dengan **scanner barcode**; input manual dan impor CSV tetap tersedia sebagai alternatif. Semua baris disimpan sebagai **draft**; baru menjadi saldo stok saat **Selesaikan Migrasi** (Handoff #5), lewat `InventoryService::openingBalance` yang sudah ada. Selama draft, stok produk belum berubah dan PR otomatis tidak terpicu.
 
 ## 1. Cakupan
 
@@ -29,6 +29,7 @@ Tab kedua: admin menyusun **daftar stok awal** per produk (jumlah, HPP per unit,
 - **HPP default di UI = `products.unit_cost`**, dapat diubah. Backend menyimpan nilai yang dikirim; bila kosong, memakai perilaku `openingBalance` yang terverifikasi di 2.1.
 - **Nilai persediaan awal** = Σ qty × HPP, dihitung server (string uang), ditampilkan di tab dan di Resume.
 - **Impor CSV diparse di frontend** (tanpa dependensi baru): `lib/parseCsv.ts` sederhana (kutip ganda, pemisah `,` atau `;` terdeteksi otomatis, BOM dibuang). Kolom: `sku` (atau `barcode`), `qty`, `unit_cost`, `expiry_date` (`YYYY-MM-DD`). Desimal wajib titik; koma sebagai desimal ditolak dengan pesan baris. Sediakan tombol **Unduh templat CSV**. Server memvalidasi hasilnya.
+- **Alur utama adalah scan-first**: scanner keyboard-emulation mengirim barcode lalu `Enter`; barcode produk biasa mencari produk, sedangkan GS1 AI `(01)` mencari GTIN dan AI `(17)` mengisi tanggal kedaluwarsa (`YYMMDD`, tahun `00–49` dipetakan ke `20xx`, `50–99` ke `19xx`; `00` pada bagian hari berarti hari terakhir bulan). GTIN-14 dengan nol padding dicoba juga sebagai EAN-13. Bila AI `(17)` tidak ada dan produk melacak kedaluwarsa, fokus berpindah ke input tanggal manual. Scanner memulai fokus di kolom barcode; `Enter` pada tanggal melanjutkan ke qty, `Enter` pada qty menyimpan, lalu fokus kembali ke scanner. Qty yang dimasukkan adalah jumlah total hitungan. Scan ulang kombinasi produk/tanggal yang sama memperbarui qty baris itu, bukan membuat baris duplikat. Barcode tanpa GTIN, tanggal GS1 tidak valid, produk nonaktif, atau tanggal barcode untuk produk yang tidak melacak kedaluwarsa ditolak dengan pesan.
 - **Impor bersifat semua-atau-tidak** per berkas: bila ada baris galat, tidak ada yang disimpan; tampilkan daftar galat per nomor baris. Batas 2.000 baris per impor (dipecah per 200 di server bila perlu).
 - Konfirmasi tahap: minimal satu baris, **atau** pernyataan eksplisit "Tidak ada stok awal" (`{ "empty": true }`).
 
@@ -48,7 +49,8 @@ Tab kedua: admin menyusun **daftar stok awal** per produk (jumlah, HPP per unit,
 
 - Ringkasan di atas tabel: jumlah baris, jumlah produk, **nilai persediaan awal**, dan lencana "N produk aktif belum diberi stok awal" (informasi, bukan penghalang; stok 0 sah).
 - Tabel baris draft dengan pencarian, edit baris di tempat (jumlah, HPP, kedaluwarsa), hapus, pilih banyak lalu hapus.
-- **Tambah produk** lewat `ProductPicker`; **Impor CSV** (pilih berkas → pratinjau valid/galat per baris → Simpan). Tautan **Tambah produk baru** membuka **Stok Barang**.
+- **Tambah produk terutama lewat scanner**; **ProductPicker** tetap tersedia sebagai alternatif manual; **Impor CSV** (pilih berkas → pratinjau valid/galat per baris → Simpan). Tautan **Tambah produk baru** membuka **Stok Barang**.
+- `Enter` menyelesaikan langkah aktif: scan barcode → (tanggal manual bila diperlukan) → masukkan qty total → simpan; setelah simpan fokus kembali ke scanner.
 - Kolom kedaluwarsa hanya aktif untuk produk `track_expiry`.
 - Tombol **Tandai tahap selesai** (dan opsi "Tidak ada stok awal"). Status `completed`: hanya-baca.
 - Tanpa teks panjang; format qty/uang memakai util yang ada.
@@ -56,7 +58,7 @@ Tab kedua: admin menyusun **daftar stok awal** per produk (jumlah, HPP per unit,
 ## 6. Test
 
 Backend (`MigrationStockTest`): CRUD baris; produk nonaktif atau sudah punya pergerakan ditolak; `track_expiry` tanpa tanggal ditolak; baris ganda dengan kedaluwarsa sama ditolak, berbeda diterima; impor pratinjau memuat galat per baris dan tidak menyimpan apa pun; impor semua-atau-tidak; konfirmasi (dengan baris, dengan `empty`, tanpa keduanya ditolak); ubah setelah konfirmasi kembali `draft`; `postStock` membuat dokumen `OPEN-…` dan saldo/HPP benar, memecah lebih dari 200 baris, memvalidasi ulang, dan **tidak** membuat PR otomatis selama `in_progress`; izin 403; isolasi toko.
-Frontend: `parseCsv` (BOM, `;`, kutip, desimal koma ditolak), pemetaan galat impor ke nomor baris, perhitungan ringkasan, aturan kolom kedaluwarsa.
+Frontend: `parseCsv` (BOM, `;`, kutip, desimal koma ditolak), `parseStockBarcode` (EAN biasa, GS1 AI 01/17, pemisah FNC1, tanggal invalid), pemetaan galat impor ke nomor baris, perhitungan ringkasan, aturan kolom kedaluwarsa, serta alur fokus Enter.
 
 ## 7. Definisi selesai
 

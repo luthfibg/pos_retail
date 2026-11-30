@@ -1,8 +1,8 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/lib/api/client';
-import { migrationApi } from '@/lib/api/endpoints';
+import { migrationApi, productApi } from '@/lib/api/endpoints';
 import type {
   MigrationStockImportPreview, MigrationStockImportRow, MigrationStockLine,
   Product,
@@ -19,6 +19,7 @@ import {
   type MigrationImportError, type MigrationStockDraft, type MigrationStockDraftErrors,
 } from './migrationStockForm';
 import { parseMigrationStockCsv } from './parseCsv';
+import { parseStockBarcode } from './parseStockBarcode';
 
 const PER_PAGE = 25;
 
@@ -54,6 +55,10 @@ export function MigrationStockStage() {
   const [draft, setDraft] = useState<MigrationStockDraft>(emptyDraft);
   const [selectedProduct, setSelectedProduct] = useState<ProductOption | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [scanValue, setScanValue] = useState('');
+  const [scanError, setScanError] = useState('');
+  const [scanPending, setScanPending] = useState(false);
+  const [unitCostEdited, setUnitCostEdited] = useState(false);
   const [draftErrors, setDraftErrors] = useState<MigrationStockDraftErrors>({});
   const [showDraftErrors, setShowDraftErrors] = useState(false);
   const [editingConfirmed, setEditingConfirmed] = useState(false);
@@ -63,6 +68,9 @@ export function MigrationStockStage() {
   const [importErrors, setImportErrors] = useState<MigrationImportError[]>([]);
   const [csvError, setCsvError] = useState('');
   const [importFileName, setImportFileName] = useState('');
+  const scanInputRef = useRef<HTMLInputElement>(null);
+  const qtyInputRef = useRef<HTMLInputElement>(null);
+  const expiryInputRef = useRef<HTMLInputElement>(null);
   const readOnly = status.status === 'completed';
   const locked = readOnly || (stage?.state === 'confirmed' && !editingConfirmed);
 
@@ -86,21 +94,54 @@ export function MigrationStockStage() {
   };
 
   const saveLine = useMutation({
-    mutationFn: ({ id, input }: {
+    mutationFn: async ({ id, input, product }: {
       id: number | null;
       input: NonNullable<ReturnType<typeof buildMigrationStockInput>>;
-    }) => id === null
-      ? migrationApi.createStockLines([input]).then((rows) => rows[0])
-      : migrationApi.updateStockLine(id, input),
+      product: ProductOption | null;
+      unitCostEdited: boolean;
+    }) => {
+      let targetId = id;
+      let existingLineId: number | null = null;
+      if (targetId === null && product) {
+        const searchTerm = product.sku;
+        if (searchTerm) {
+          let page = 1;
+          let lastPage = 1;
+          while (page <= lastPage && existingLineId === null) {
+            const existing = await migrationApi.stockLines({ q: searchTerm, page, per_page: 100 });
+            existingLineId = existing.data.find((line) => (
+              line.product_id === product.id && (line.expiry_date ?? '') === (input.expiry_date ?? '')
+            ))?.id ?? null;
+            lastPage = existing.last_page;
+            page += 1;
+          }
+          targetId = existingLineId;
+        }
+      }
+
+      if (existingLineId !== null) {
+        return migrationApi.updateStockLine(existingLineId, unitCostEdited
+          ? input
+          : { qty: input.qty });
+      }
+
+      return targetId === null
+        ? migrationApi.createStockLines([input]).then((rows) => rows[0])
+        : migrationApi.updateStockLine(targetId, input);
+    },
     onSuccess: async () => {
       setDraft(emptyDraft());
       setSelectedProduct(null);
       setEditingId(null);
+      setScanValue('');
+      setScanError('');
+      setUnitCostEdited(false);
       setDraftErrors({});
       setShowDraftErrors(false);
       setEditingConfirmed(true);
       setEmptyAssertion(false);
       await refresh();
+      requestAnimationFrame(() => scanInputRef.current?.focus());
     },
     onError: (error) => {
       setDraftErrors(stockFormServerErrors(error));
@@ -163,20 +204,23 @@ export function MigrationStockStage() {
   const localErrors = validateMigrationStockDraft(draft);
   const lineCount = summary?.line_count ?? 0;
   const hasRows = lineCount > 0;
-  const busy = saveLine.isPending || deleteLine.isPending || deleteLines.isPending || confirmStage.isPending;
+  const busy = scanPending || saveLine.isPending || deleteLine.isPending || deleteLines.isPending || confirmStage.isPending;
 
   function resetDraft() {
     setDraft(emptyDraft());
     setSelectedProduct(null);
     setEditingId(null);
+    setScanError('');
     setDraftErrors({});
     setShowDraftErrors(false);
     saveLine.reset();
+    requestAnimationFrame(() => scanInputRef.current?.focus());
   }
 
   function edit(line: MigrationStockLine) {
     setEditingId(line.id);
     setSelectedProduct(line.product);
+    setUnitCostEdited(false);
     setDraft({
       productId: line.product_id,
       qty: line.qty,
@@ -189,14 +233,90 @@ export function MigrationStockStage() {
     saveLine.reset();
   }
 
-  function submitDraft(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function focusNextEntry(trackExpiry: boolean, expiryDate: string) {
+    requestAnimationFrame(() => {
+      if (trackExpiry && !expiryDate) expiryInputRef.current?.focus();
+      else qtyInputRef.current?.focus();
+    });
+  }
+
+  function submitDraft(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     if (!draftInput) {
       setShowDraftErrors(true);
       setDraftErrors(localErrors);
       return;
     }
-    saveLine.mutate({ id: editingId, input: draftInput });
+    saveLine.mutate({ id: editingId, input: draftInput, product: selectedProduct, unitCostEdited });
+  }
+
+  async function submitScannedBarcode() {
+    if (scanPending || draft.productId !== null) return;
+    const parsed = parseStockBarcode(scanValue);
+    if (!parsed) return;
+    if (parsed.kind === 'error') {
+      setScanError(parsed.message);
+      return;
+    }
+
+    setScanPending(true);
+    setScanError('');
+    let foundProduct = false;
+    try {
+      const candidates = [parsed.barcode];
+      if (/^0\d{13}$/.test(parsed.barcode)) candidates.push(parsed.barcode.slice(1));
+      let product: Product | null = null;
+      for (const barcode of candidates) {
+        try {
+          product = await productApi.byBarcode(barcode);
+          break;
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 404) throw error;
+        }
+      }
+
+      if (!product) {
+        setScanError('Produk tidak ditemukan. Periksa barcode atau pilih produk secara manual.');
+        return;
+      }
+      if (product.status !== 'active') {
+        setScanError('Produk tidak aktif dan tidak dapat dimasukkan ke stok awal.');
+        return;
+      }
+      if (parsed.expiryDate && !product.track_expiry) {
+        setScanError('Barcode memuat tanggal kedaluwarsa, tetapi produk belum melacak kedaluwarsa. Periksa data produk.');
+        return;
+      }
+
+      const expiryDate = parsed.expiryDate ?? '';
+      setSelectedProduct({
+        id: product.id,
+        sku: product.sku,
+        name: product.name,
+        unit_name: product.unit_name,
+        track_expiry: product.track_expiry,
+      });
+      setDraft({
+        productId: product.id,
+        qty: '',
+        unitCost: product.unit_cost,
+        expiryDate,
+        trackExpiry: product.track_expiry,
+      });
+      setUnitCostEdited(false);
+      setDraftErrors({});
+      setShowDraftErrors(false);
+      setScanValue('');
+      foundProduct = true;
+      focusNextEntry(product.track_expiry, expiryDate);
+    } catch (error) {
+      setScanError(error instanceof ApiError
+        ? error.firstError()
+        : 'Produk tidak dapat dicari. Periksa koneksi, lalu coba lagi.');
+    } finally {
+      setScanPending(false);
+      if (!foundProduct) requestAnimationFrame(() => scanInputRef.current?.focus());
+    }
   }
 
   async function selectCsvFile(event: ChangeEvent<HTMLInputElement>) {
@@ -274,25 +394,60 @@ export function MigrationStockStage() {
         <div className="space-y-4 rounded-md border border-slate-200 p-3">
           <h3 className="font-medium">{editingId === null ? 'Tambah produk' : 'Ubah baris stok'}</h3>
           <form onSubmit={submitDraft} className="grid gap-3 md:grid-cols-5">
+            {editingId === null && (
+              <Field label="Scan barcode (EAN / GS1)" error={scanError}>
+                <input
+                  ref={scanInputRef}
+                  className={inputCls}
+                  value={scanValue}
+                  disabled={busy || draft.productId !== null}
+                  placeholder="Pindai barcode, lalu tekan Enter"
+                  autoFocus
+                  onChange={(event) => {
+                    setScanValue(event.target.value);
+                    setScanError('');
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      void submitScannedBarcode();
+                    }
+                  }}
+                />
+                <p className="mt-1 text-xs text-slate-500">Tanggal GS1 AI (17) akan diisi otomatis bila tersedia.</p>
+              </Field>
+            )}
             <Field label="Produk" error={draftErrors.product ?? (showDraftErrors ? localErrors.product : undefined)}>
               {editingId === null ? (
                 <ProductPicker
                   value={selectedProduct}
+                  disabled={busy}
+                  placeholder="Cari nama, SKU, atau barcode"
                   onChange={(product) => {
                     setSelectedProduct(product);
+                    setScanError('');
+                    setDraft((current) => {
+                      const sameProduct = product?.id === current.productId;
+                      return {
+                        ...current,
+                        productId: product?.id ?? null,
+                        qty: sameProduct ? current.qty : '',
+                        trackExpiry: product?.track_expiry ?? false,
+                        unitCost: sameProduct ? current.unitCost : '',
+                        expiryDate: sameProduct && product?.track_expiry ? current.expiryDate : '',
+                      };
+                    });
+                    setUnitCostEdited(false);
+                    if (!product) requestAnimationFrame(() => scanInputRef.current?.focus());
+                  }}
+                  onSelect={(product: Product) => {
                     setDraft((current) => ({
                       ...current,
-                      productId: product?.id ?? null,
-                      trackExpiry: product?.track_expiry ?? false,
-                      unitCost: product ? current.unitCost : '',
-                      expiryDate: product?.track_expiry ? current.expiryDate : '',
+                      unitCost: product.unit_cost,
+                      trackExpiry: product.track_expiry,
                     }));
+                    focusNextEntry(product.track_expiry, '');
                   }}
-                  onSelect={(product: Product) => setDraft((current) => ({
-                    ...current,
-                    unitCost: product.unit_cost,
-                    trackExpiry: product.track_expiry,
-                  }))}
                 />
               ) : (
                 <div className="flex min-h-11 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm">
@@ -300,20 +455,59 @@ export function MigrationStockStage() {
                 </div>
               )}
             </Field>
-            <Field label="Qty" error={draftErrors.qty ?? (showDraftErrors ? localErrors.qty : undefined)}>
-              <LocalDecimalInput className={inputCls} kind="quantity" required value={draft.qty} onChange={(qty) => setDraft((current) => ({ ...current, qty }))} />
-            </Field>
-            <Field label="HPP per satuan" error={draftErrors.unit_cost ?? (showDraftErrors ? localErrors.unit_cost : undefined)}>
-              <LocalDecimalInput className={inputCls} kind="cost" value={draft.unitCost} onChange={(unitCost) => setDraft((current) => ({ ...current, unitCost }))} />
-            </Field>
             {draft.trackExpiry ? (
               <Field label="Kedaluwarsa" error={draftErrors.expiry_date ?? (showDraftErrors ? localErrors.expiry_date : undefined)}>
-                <input type="date" className={inputCls} value={draft.expiryDate} onChange={(event) => setDraft((current) => ({ ...current, expiryDate: event.target.value }))} />
+                <input
+                  ref={expiryInputRef}
+                  type="date"
+                  className={inputCls}
+                  value={draft.expiryDate}
+                  onChange={(event) => setDraft((current) => ({ ...current, expiryDate: event.target.value }))}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      qtyInputRef.current?.focus();
+                    }
+                  }}
+                />
               </Field>
             ) : <div />}
+            <Field label="Qty" error={draftErrors.qty ?? (showDraftErrors ? localErrors.qty : undefined)}>
+              <LocalDecimalInput
+                elementRef={qtyInputRef}
+                className={inputCls}
+                kind="quantity"
+                required
+                value={draft.qty}
+                onChange={(qty) => setDraft((current) => ({ ...current, qty }))}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    submitDraft();
+                  }
+                }}
+              />
+            </Field>
+            <Field label="HPP per satuan" error={draftErrors.unit_cost ?? (showDraftErrors ? localErrors.unit_cost : undefined)}>
+              <LocalDecimalInput
+                className={inputCls}
+                kind="cost"
+                value={draft.unitCost}
+                onChange={(unitCost) => {
+                  setDraft((current) => ({ ...current, unitCost }));
+                  setUnitCostEdited(true);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    submitDraft();
+                  }
+                }}
+              />
+            </Field>
             <div className="flex items-end gap-2">
               <button type="submit" disabled={busy || !draftInput} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">
-                {saveLine.isPending ? 'Menyimpan…' : 'Simpan'}
+                {saveLine.isPending ? 'Menyimpan…' : 'Simpan (Enter)'}
               </button>
               {editingId !== null && <button type="button" disabled={busy} onClick={resetDraft} className="rounded-md border border-slate-300 px-3 py-2 text-sm">Batal</button>}
             </div>
