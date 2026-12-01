@@ -7,7 +7,7 @@ const only = (...permissions: string[]) => (permission: string) => permissions.i
 describe('settingsSections', () => {
   it('pemegang semua izin melihat semua bagian dalam urutan kategori', () => {
     const sections = visibleSections(all);
-    expect(sections.map((section) => section.id)).toEqual(['store-name', 'admin-model', 'warehouse', 'stock-monitoring', 'purchase-order-owner', 'bank-accounts', 'stock-authority', 'opname', 'vat', 'float-policy', 'registers', 'users', 'approval-auth', 'annual-receivable']);
+    expect(sections.map((section) => section.id)).toEqual(['store-name', 'migration-reset', 'admin-model', 'warehouse', 'stock-monitoring', 'purchase-order-owner', 'bank-accounts', 'stock-authority', 'opname', 'vat', 'float-policy', 'registers', 'users', 'approval-auth', 'annual-receivable']);
     expect(sections.filter((section) => section.disabled).map((section) => section.id)).toEqual(['admin-model', 'warehouse']);
   });
 
@@ -18,6 +18,7 @@ describe('settingsSections', () => {
     expect(visibleSections(only('opname.settings.manage')).map((section) => section.id)).toEqual(['opname']);
     expect(visibleSections(only('float.configure')).map((section) => section.id)).toEqual(['float-policy']);
     expect(visibleSections(only('register.manage')).map((section) => section.id)).toEqual(['registers']);
+    expect(visibleSections(only('migration.manage')).map((section) => section.id)).toEqual(['migration-reset']);
     expect(visibleSections(only('settings.manage')).map((section) => section.id)).toEqual(['store-name', 'admin-model', 'warehouse', 'stock-monitoring', 'purchase-order-owner', 'bank-accounts', 'stock-authority', 'vat', 'approval-auth', 'annual-receivable']);
     expect(visibleSections(only('shift.review'))).toEqual([]);
   });

@@ -296,6 +296,7 @@ class MigrationReceivableService
             if ($line->customer_id === null) {
                 DB::table('data_migration_receivable_lines')->where('id', $line->id)->update([
                     'customer_id' => $customerId,
+                    'customer_created_by_migration' => true,
                 ]);
             }
             DB::table('customer_opening_receivables')->insert([

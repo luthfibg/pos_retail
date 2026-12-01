@@ -15,6 +15,7 @@ const ApprovalAuth = lazy(() => import('./ApprovalAuthSettingsPage').then((modul
 const Registers = lazy(() => import('./RegisterSettingsPage').then((module) => ({ default: module.RegisterSettingsPage })));
 const Opname = lazy(() => import('./OpnameSettingsPage').then((module) => ({ default: module.OpnameSettingsPage })));
 const AnnualReceivable = lazy(() => import('./AnnualReceivableSettingsPage').then((module) => ({ default: module.AnnualReceivableSettingsPage })));
+const MigrationReset = lazy(() => import('./MigrationResetSettingsPage').then((module) => ({ default: module.MigrationResetSettingsPage })));
 
 function SectionBody({ id }: { id: SectionId }) {
   switch (id) {
@@ -32,6 +33,7 @@ function SectionBody({ id }: { id: SectionId }) {
     case 'registers': return <Registers embedded />;
     case 'users': return <Users embedded />;
     case 'approval-auth': return <ApprovalAuth embedded />;
+    case 'migration-reset': return <MigrationReset embedded />;
   }
 }
 

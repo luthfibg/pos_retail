@@ -222,7 +222,7 @@ class InventoryService
     }
 
     /**
-     * @param Collection<int, object> $balances
+     * @param  Collection<int, object>  $balances
      */
     private function postConditionOpnameAdjustment(
         User $actor,
@@ -357,9 +357,14 @@ class InventoryService
      * @param  list<array<string, mixed>>  $items  product_id, qty, unit_cost?, expiry_date?, batch_code?, shelf_position_id?
      * @return array<string, mixed>
      */
-    public function openingBalance(User $actor, int $storeId, array $items, ?string $note = null): array
-    {
-        return DB::transaction(function () use ($actor, $storeId, $items, $note) {
+    public function openingBalance(
+        User $actor,
+        int $storeId,
+        array $items,
+        ?string $note = null,
+        ?int $migrationId = null,
+    ): array {
+        return DB::transaction(function () use ($actor, $storeId, $items, $note, $migrationId) {
             $locationId = $this->sellingLocationId($storeId);
 
             // kunci produk berurutan id (anti-deadlock)
@@ -423,6 +428,7 @@ class InventoryService
                     refType: 'opening_balance',
                     refId: $number,
                     actorId: $actor->id,
+                    dataMigrationId: $migrationId,
                 );
 
                 $lines[] = [
@@ -446,6 +452,119 @@ class InventoryService
 
             return ['document_no' => $documentNo, 'items' => $lines];
         });
+    }
+
+    public function reverseMigrationOpeningBalances(User $actor, int $storeId, int $migrationId): void
+    {
+        $this->requireTransaction();
+
+        $movements = DB::table('inventory_movements')
+            ->where('store_id', $storeId)
+            ->where('data_migration_id', $migrationId)
+            ->where('movement_type', 'opening_balance')
+            ->whereIn('ref_type', ['opening_balance', 'migration_reset'])
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get([
+                'product_id',
+                'batch_id',
+                'to_location_id',
+                'to_position_id',
+                'from_location_id',
+                'from_position_id',
+                'from_bucket',
+                'to_bucket',
+                'qty',
+                'unit_cost',
+                'ref_type',
+            ]);
+
+        $netByBatch = [];
+        foreach ($movements as $movement) {
+            $isOpening = $movement->ref_type === 'opening_balance' && $movement->to_bucket === 'sellable';
+            $isReversal = $movement->ref_type === 'migration_reset' && $movement->from_bucket === 'sellable';
+            if (! $isOpening && ! $isReversal) {
+                continue;
+            }
+            if ($movement->batch_id === null) {
+                throw new LogicException('Stok awal migrasi tidak memiliki batch yang dapat ditelusuri.');
+            }
+
+            $locationId = $isOpening ? $movement->to_location_id : $movement->from_location_id;
+            $positionId = $isOpening ? $movement->to_position_id : $movement->from_position_id;
+            if ($locationId === null) {
+                throw new LogicException('Lokasi stok awal migrasi tidak dapat ditelusuri.');
+            }
+            $key = implode(':', [
+                (int) $movement->product_id,
+                (int) $locationId,
+                (int) ($positionId ?? 0),
+                (int) $movement->batch_id,
+            ]);
+
+            if (! isset($netByBatch[$key])) {
+                $netByBatch[$key] = [
+                    'product_id' => (int) $movement->product_id,
+                    'location_id' => (int) $locationId,
+                    'position_id' => $positionId === null ? null : (int) $positionId,
+                    'batch_id' => (int) $movement->batch_id,
+                    'unit_cost' => $movement->unit_cost,
+                    'units' => 0,
+                ];
+            }
+            $units = Decimal::qty((string) $movement->qty);
+            $netByBatch[$key]['units'] += $isOpening ? $units : -$units;
+        }
+
+        if ($netByBatch === []) {
+            return;
+        }
+
+        $productIds = collect($netByBatch)->pluck('product_id')->unique()->sort()->values()->all();
+        DB::table('products')
+            ->where('store_id', $storeId)
+            ->whereIn('id', $productIds)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id']);
+
+        $now = $this->now();
+        foreach ($netByBatch as $item) {
+            if ($item['units'] <= 0) {
+                continue;
+            }
+
+            $balance = DB::table('inventory_balances')
+                ->where('product_id', $item['product_id'])
+                ->where('location_id', $item['location_id'])
+                ->whereRaw('position_key = ?', [$item['position_id'] ?? 0])
+                ->whereRaw('batch_key = ?', [$item['batch_id']])
+                ->lockForUpdate()
+                ->first(['id', 'qty_sellable']);
+            if ($balance === null || Decimal::qty((string) $balance->qty_sellable) < $item['units']) {
+                throw ValidationException::withMessages([
+                    'migration' => ['Stok hasil migrasi sudah berubah atau terpakai; reset tidak dapat dilanjutkan.'],
+                ])->status(409);
+            }
+
+            $this->decreaseBalance((int) $balance->id, 'sellable', $item['units']);
+            DB::table('inventory_movements')->insert([
+                'store_id' => $storeId,
+                'product_id' => $item['product_id'],
+                'batch_id' => $item['batch_id'],
+                'from_location_id' => $item['location_id'],
+                'from_position_id' => $item['position_id'],
+                'from_bucket' => 'sellable',
+                'qty' => Decimal::qtyString($item['units']),
+                'movement_type' => 'opening_balance',
+                'unit_cost' => $item['unit_cost'],
+                'ref_type' => 'migration_reset',
+                'ref_id' => $migrationId,
+                'data_migration_id' => $migrationId,
+                'occurred_at' => $now,
+                'created_by' => (int) $actor->getKey(),
+            ]);
+        }
     }
 
     // ------------------------------------------------------------------ penerimaan
@@ -1588,9 +1707,11 @@ class InventoryService
                 'to_bucket' => $row->to_bucket,
                 'ref_type' => $row->ref_type,
                 'ref_id' => (int) $row->ref_id,
-                'ref_label' => $row->opname_number === null
-                    ? "{$row->ref_type} #{$row->ref_id}"
-                    : 'Opname '.$row->opname_number,
+                'ref_label' => $row->ref_type === 'migration_reset'
+                    ? "Reset migrasi #{$row->ref_id}"
+                    : ($row->opname_number === null
+                        ? "{$row->ref_type} #{$row->ref_id}"
+                        : 'Opname '.$row->opname_number),
                 'occurred_at' => $row->occurred_at,
                 'created_by' => $row->created_by === null ? null : (int) $row->created_by,
                 'created_by_name' => $row->created_by_name,
@@ -1624,6 +1745,7 @@ class InventoryService
         ?int $actorId,
         string $bucket = 'sellable',
         bool $updateProductCost = true,
+        ?int $dataMigrationId = null,
     ): array {
         $units = Decimal::qty($qty);
         if ($units <= 0) {
@@ -1659,6 +1781,7 @@ class InventoryService
             'unit_cost' => $unitCost,
             'ref_type' => $refType,
             'ref_id' => $refId,
+            'data_migration_id' => $dataMigrationId,
             'occurred_at' => $now,
             'created_by' => $actorId,
         ]);

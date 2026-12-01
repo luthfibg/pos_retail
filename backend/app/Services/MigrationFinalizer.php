@@ -15,6 +15,7 @@ class MigrationFinalizer
         private MigrationStockService $stock,
         private MigrationReceivableService $receivables,
         private FinancialService $financial,
+        private MigrationResetService $resetService,
         private PurchaseRequisitionService $requisitions,
         private PurchaseOrderOwnerSettingService $ownerSettings,
         private ReauthService $reauth,
@@ -32,9 +33,14 @@ class MigrationFinalizer
         $receivableStage = $status['stages'][2];
         $stock = $this->stock->summary($storeId);
         $receivables = $this->receivables->summary($storeId);
+        $snapshot = $migration?->summary === null
+            ? null
+            : json_decode((string) $migration->summary, true, 512, JSON_THROW_ON_ERROR);
 
         return [
             'status' => $status['status'],
+            'reset_available' => $migration?->status === 'completed'
+                && ($snapshot['reset_tracking_version'] ?? null) === 1,
             'cash' => [
                 'state' => $cash['state'],
                 'amount' => $cash['amount'],
@@ -56,9 +62,7 @@ class MigrationFinalizer
             'blockers' => $status['blockers'],
             'warnings' => $this->warnings($storeId),
             'can_complete' => $status['can_complete'],
-            'snapshot' => $migration?->summary === null
-                ? null
-                : json_decode((string) $migration->summary, true, 512, JSON_THROW_ON_ERROR),
+            'snapshot' => $snapshot,
         ];
     }
 
@@ -90,7 +94,9 @@ class MigrationFinalizer
             }
 
             $cutoverDate = Carbon::now('Asia/Jakarta')->toDateString();
+            $previousProductCosts = $this->migrationProductCosts((int) $migration->id);
             $stock = $this->stock->postStock($actor, $storeId, (int) $migration->id);
+            $postedProductCosts = $this->productCosts(array_keys($previousProductCosts));
             $cashAmount = Decimal::moneyString(Decimal::money((string) $migration->cash_amount));
             $cashLedgerEntryId = $this->financial->postOpeningCash(
                 $actor,
@@ -138,6 +144,7 @@ class MigrationFinalizer
             );
 
             $summary = [
+                'reset_tracking_version' => 1,
                 'cutover_date' => $cutoverDate,
                 'cash' => [
                     'amount' => $cashAmount,
@@ -150,6 +157,11 @@ class MigrationFinalizer
                     'line_count' => $stock['line_count'],
                     'product_count' => $this->stock->summary($storeId)['product_count'],
                     'inventory_value' => $stock['inventory_value'],
+                    'movement_max_id' => (int) (DB::table('inventory_movements')
+                        ->where('data_migration_id', $migration->id)
+                        ->max('id') ?? 0),
+                    'previous_product_costs' => $previousProductCosts,
+                    'posted_product_costs' => $postedProductCosts,
                 ],
                 'receivables' => [
                     'line_count' => $receivables['line_count'],
@@ -167,6 +179,10 @@ class MigrationFinalizer
             ]);
 
             $this->requisitions->synchronizeAutomatic($actor, $storeId, null);
+            $completedAt = now();
+            DB::table('data_migrations')->where('id', $migration->id)->update([
+                'completed_at' => $completedAt,
+            ]);
             $this->audit->log(
                 'migration.complete',
                 'data_migration',
@@ -194,68 +210,12 @@ class MigrationFinalizer
     /** @param array<string, mixed> $credentials
      * @return array{status: string}
      */
-    public function remove(User $actor, int $storeId, array $credentials): array
+    public function reset(User $actor, int $storeId, array $credentials): array
     {
         abort_unless($this->permissions->allows($actor, 'migration.manage', $storeId), 403);
-        $approver = $this->authorizeOwner($actor, $storeId, $credentials);
+        $approver = $this->authorizeOwnerPassword($actor, $storeId, $credentials);
 
-        return DB::transaction(function () use ($actor, $approver, $storeId): array {
-            $migration = DB::table('data_migrations')
-                ->where('store_id', $storeId)
-                ->lockForUpdate()
-                ->first();
-
-            if ($migration !== null && $migration->status === 'in_progress') {
-                throw ValidationException::withMessages([
-                    'status' => ['Selesaikan migrasi sebelum menghapus aksesnya.'],
-                ])->status(409);
-            }
-            if ($migration !== null && $migration->status === 'removed') {
-                throw ValidationException::withMessages([
-                    'status' => ['Migrasi sudah dihapus.'],
-                ])->status(409);
-            }
-
-            $now = now();
-            if ($migration === null) {
-                $migrationId = (int) DB::table('data_migrations')->insertGetId([
-                    'store_id' => $storeId,
-                    'status' => 'removed',
-                    'removed_by' => (int) $approver->getKey(),
-                    'removed_at' => $now,
-                    'created_at' => $now,
-                ]);
-            } else {
-                $migrationId = (int) $migration->id;
-                DB::table('data_migration_stock_lines')->where('migration_id', $migrationId)->delete();
-                DB::table('data_migration_receivable_lines')->where('migration_id', $migrationId)->delete();
-                DB::table('data_migrations')->where('id', $migrationId)->update([
-                    'status' => 'removed',
-                    'removed_by' => (int) $approver->getKey(),
-                    'removed_at' => $now,
-                    'cash_amount' => null,
-                    'cash_note' => null,
-                    'cash_confirmed_at' => null,
-                    'cash_register_amounts' => null,
-                ]);
-            }
-
-            $this->audit->log(
-                'migration.remove',
-                'data_migration',
-                $migrationId,
-                before: ['status' => $migration->status ?? 'not_started'],
-                after: [
-                    'status' => 'removed',
-                    'approved_by' => (int) $approver->getKey(),
-                ],
-                selfApproval: (int) $actor->getKey() === (int) $approver->getKey(),
-                actorId: (int) $actor->getKey(),
-                storeId: $storeId,
-            );
-
-            return ['status' => 'removed'];
-        });
+        return $this->resetService->reset($actor, $approver, $storeId);
     }
 
     /** @param array<string, mixed> $credentials */
@@ -287,6 +247,67 @@ class MigrationFinalizer
             $actor,
             $credentials['approver_key'] ?? null,
         );
+    }
+
+    /** @param array<string, mixed> $credentials */
+    private function authorizeOwnerPassword(User $actor, int $storeId, array $credentials): User
+    {
+        $owner = $this->ownerSettings->get($storeId)['owner'];
+        if ($owner === null) {
+            throw ValidationException::withMessages([
+                'approver_username' => ['Pilih akun Owner di Pengaturan sebelum melanjutkan.'],
+            ]);
+        }
+        if (isset($credentials['approver_user_id']) && (int) $credentials['approver_user_id'] !== $owner['id']) {
+            throw ValidationException::withMessages([
+                'approver_user_id' => ['Akun Owner tidak sesuai dengan pengaturan toko.'],
+            ]);
+        }
+        if (($credentials['approver_username'] ?? null) !== $owner['username']) {
+            throw ValidationException::withMessages([
+                'approver_username' => ['Gunakan username Owner yang ditetapkan pada Pengaturan toko.'],
+            ]);
+        }
+
+        return $this->reauth->confirmPassword(
+            $owner['username'],
+            (string) $credentials['approver_password'],
+            'migration.authorize',
+            $actor,
+        );
+    }
+
+    /** @return array<string, string> */
+    private function migrationProductCosts(int $migrationId): array
+    {
+        return DB::table('data_migration_stock_lines as lines')
+            ->join('products', 'products.id', '=', 'lines.product_id')
+            ->where('lines.migration_id', $migrationId)
+            ->whereNotNull('lines.unit_cost')
+            ->select(['products.id', 'products.unit_cost'])
+            ->distinct()
+            ->orderBy('products.id')
+            ->get()
+            ->mapWithKeys(fn (object $row): array => [(string) $row->id => (string) $row->unit_cost])
+            ->all();
+    }
+
+    /**
+     * @param  list<string>  $productIds
+     * @return array<string, string>
+     */
+    private function productCosts(array $productIds): array
+    {
+        if ($productIds === []) {
+            return [];
+        }
+
+        return DB::table('products')
+            ->whereIn('id', array_map('intval', $productIds))
+            ->orderBy('id')
+            ->get(['id', 'unit_cost'])
+            ->mapWithKeys(fn (object $row): array => [(string) $row->id => (string) $row->unit_cost])
+            ->all();
     }
 
     /** @return list<array{code: string, message: string}> */

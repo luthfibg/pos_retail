@@ -9,7 +9,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('can:migration.manage')->group(function () {
         Route::get('migration/summary', [MigrationController::class, 'summary']);
         Route::post('migration/complete', [MigrationController::class, 'complete']);
-        Route::post('migration/remove', [MigrationController::class, 'remove']);
+        Route::post('migration/reset', [MigrationController::class, 'reset']);
     });
     Route::put('migration/cash', [MigrationController::class, 'saveCash'])->middleware('can:migration.manage');
     Route::post('migration/cash/confirm', [MigrationController::class, 'confirmCash'])->middleware('can:migration.manage');

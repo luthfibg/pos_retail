@@ -15,7 +15,7 @@ import { migrationStageIndicator } from './migrationState';
 import { OwnerApprovalFields } from './OwnerApprovalFields';
 import { MigrationStockStage } from './MigrationStockStage';
 
-type FinalizerAction = 'complete' | 'remove';
+type FinalizerAction = 'complete';
 type OwnerCredentials = {
   approver_username: string;
   approver_password: string;
@@ -330,28 +330,12 @@ export function SummaryStage() {
         queryClient.invalidateQueries({ queryKey: ['migration', 'status'] }),
         queryClient.invalidateQueries({ queryKey: ['migration', 'summary'] }),
       ]);
-    },
-  });
-  const remove = useMutation({
-    mutationFn: () => migrationApi.remove({
-      approver_username: credentials.approver_username.trim(),
-      ...(ownerQuery.data?.owner ? { approver_user_id: ownerQuery.data.owner.id } : {}),
-      ...(approvalMode !== 'key' ? { approver_password: credentials.approver_password } : {}),
-      ...(approvalMode !== 'password' ? { approver_key: credentials.approver_key } : {}),
-    }),
-    onSuccess: async () => {
-      setAction(null);
-      setCredentials(emptyOwnerCredentials());
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['migration', 'status'] }),
-        queryClient.invalidateQueries({ queryKey: ['migration', 'summary'] }),
-      ]);
-      navigate('/', { replace: true });
+      navigate('/settings#migration-reset', { replace: true });
     },
   });
 
   const summary = summaryQuery.data;
-  const busy = complete.isPending || remove.isPending;
+  const busy = complete.isPending;
   const ownerConfigured = Boolean(ownerQuery.data?.owner);
   const authorized = credentials.approver_username.trim() !== ''
     && (approvalMode === 'key' || credentials.approver_password !== '')
@@ -376,13 +360,6 @@ export function SummaryStage() {
               className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
             >
               {startPending ? 'Memulai…' : 'Mulai Migrasi'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setAction('remove')}
-              className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
-            >
-              Hapus Migrasi
             </button>
           </div>
         </div>
@@ -417,13 +394,9 @@ export function SummaryStage() {
                   </div>
                 </dl>
               )}
-              <button
-                type="button"
-                onClick={() => setAction('remove')}
-                className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
-              >
-                Hapus Migrasi
-              </button>
+              <Link to="/settings#migration-reset" className="inline-flex rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">
+                Atur ulang migrasi
+              </Link>
             </>
           ) : (
             <>
@@ -455,17 +428,15 @@ export function SummaryStage() {
       ) : null}
       {action && (
         <Modal
-          title={action === 'complete' ? 'Selesaikan Migrasi' : 'Hapus Akses Migrasi'}
+          title="Selesaikan Migrasi"
           onClose={() => !busy && setAction(null)}
         >
           <div className="space-y-4 p-5">
-            <ErrorNotice error={ownerQuery.error ?? complete.error ?? remove.error} />
+            <ErrorNotice error={ownerQuery.error ?? complete.error} />
             <p className="text-sm text-slate-700">
-              {action === 'complete'
-                ? 'Saldo kas, stok, dan piutang akan diposting sebagai satu transaksi. Tindakan ini tidak dapat dibatalkan.'
-                : 'Draft migrasi akan dihapus. Data yang sudah diposting setelah migrasi selesai tetap dipertahankan.'}
+              Saldo kas, stok, dan piutang akan diposting sebagai satu transaksi.
             </p>
-            {action === 'complete' && summary && <SummaryValues summary={summary} />}
+            {summary && <SummaryValues summary={summary} />}
             <Field label="Username Owner">
               <input
                 className={inputCls}
@@ -495,8 +466,8 @@ export function SummaryStage() {
               <button
                 type="button"
                 disabled={busy || ownerQuery.isLoading || ownerQuery.isError || !ownerConfigured || !authorized}
-                onClick={() => action === 'complete' ? complete.mutate() : remove.mutate()}
-                className={`rounded-md px-3 py-2 text-sm font-medium text-white disabled:opacity-60 ${action === 'remove' ? 'bg-red-700' : 'bg-slate-900'}`}
+                onClick={() => complete.mutate()}
+                className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
               >
                 {busy ? 'Memproses…' : action === 'complete' ? 'Konfirmasi Selesaikan' : 'Konfirmasi Hapus'}
               </button>

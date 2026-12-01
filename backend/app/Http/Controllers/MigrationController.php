@@ -9,6 +9,7 @@ use App\Http\Requests\DeleteMigrationStockLinesRequest;
 use App\Http\Requests\ImportMigrationReceivablesRequest;
 use App\Http\Requests\ImportMigrationStockRequest;
 use App\Http\Requests\MigrationOwnerAuthorizationRequest;
+use App\Http\Requests\ResetMigrationRequest;
 use App\Http\Requests\StoreMigrationCashRequest;
 use App\Http\Requests\StoreMigrationReceivableLinesRequest;
 use App\Http\Requests\StoreMigrationStockLinesRequest;
@@ -65,11 +66,11 @@ class MigrationController extends Controller
         )]);
     }
 
-    public function remove(MigrationOwnerAuthorizationRequest $request): JsonResponse
+    public function reset(ResetMigrationRequest $request): JsonResponse
     {
         $user = $request->user();
 
-        return response()->json(['data' => $this->finalizer->remove(
+        return response()->json(['data' => $this->finalizer->reset(
             $user,
             $this->stores->requireIdFor($user),
             $request->validated(),

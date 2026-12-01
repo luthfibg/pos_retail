@@ -54,8 +54,12 @@ class MigrationService
             ? 0
             : (int) DB::table('data_migration_receivable_lines')->where('migration_id', $migration->id)->count();
         $cashRegisters = $storeId === null ? [] : $this->cashRegisters($storeId, $migration);
-        $status = $migration->status ?? 'not_started';
-        $accessible = $status !== 'removed';
+        $legacyRemovedBeforeStart = $migration !== null
+            && $migration->status === 'removed'
+            && $migration->completed_at === null
+            && $migration->summary === null;
+        $status = $legacyRemovedBeforeStart ? 'not_started' : ($migration->status ?? 'not_started');
+        $accessible = ! in_array($status, ['completed', 'removed'], true);
         $blockers = $status === 'removed' || $status === 'completed' || $storeId === null
             ? []
             : $this->completionBlockers($storeId, $migration);
@@ -224,20 +228,58 @@ class MigrationService
                 404,
             );
 
-            if (DB::table('data_migrations')->where('store_id', $storeId)->lockForUpdate()->exists()) {
+            $startedAt = now();
+            $existing = DB::table('data_migrations')
+                ->where('store_id', $storeId)
+                ->lockForUpdate()
+                ->first();
+
+            if ($existing === null) {
+                $migrationId = (int) DB::table('data_migrations')->insertGetId([
+                    'store_id' => $storeId,
+                    'status' => 'in_progress',
+                    'started_by' => (int) $actor->getKey(),
+                    'started_at' => $startedAt,
+                    'created_at' => $startedAt,
+                ]);
+            } elseif (
+                $existing->status === 'removed'
+                && $existing->completed_at === null
+                && $existing->summary === null
+                && ! DB::table('fund_ledger_entries')
+                    ->where('ref_type', 'data_migration')
+                    ->where('ref_id', $existing->id)
+                    ->exists()
+                && ! DB::table('customer_opening_receivables')
+                    ->where('migration_id', $existing->id)
+                    ->exists()
+                && ! DB::table('inventory_movements')
+                    ->where('data_migration_id', $existing->id)
+                    ->exists()
+            ) {
+                $migrationId = (int) $existing->id;
+                DB::table('data_migrations')->where('id', $migrationId)->update([
+                    'status' => 'in_progress',
+                    'started_by' => (int) $actor->getKey(),
+                    'started_at' => $startedAt,
+                    'completed_by' => null,
+                    'completed_at' => null,
+                    'cutover_date' => null,
+                    'removed_by' => null,
+                    'removed_at' => null,
+                    'summary' => null,
+                    'cash_amount' => null,
+                    'cash_note' => null,
+                    'cash_confirmed_at' => null,
+                    'cash_register_amounts' => null,
+                    'stock_confirmed_at' => null,
+                    'receivables_confirmed_at' => null,
+                ]);
+            } else {
                 throw ValidationException::withMessages([
                     'status' => ['Migrasi sudah dimulai atau telah ditutup.'],
                 ])->status(409);
             }
-
-            $startedAt = now();
-            $migrationId = (int) DB::table('data_migrations')->insertGetId([
-                'store_id' => $storeId,
-                'status' => 'in_progress',
-                'started_by' => (int) $actor->getKey(),
-                'started_at' => $startedAt,
-                'created_at' => $startedAt,
-            ]);
 
             $this->audit->log(
                 'migration.start',

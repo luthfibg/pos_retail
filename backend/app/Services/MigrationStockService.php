@@ -327,7 +327,12 @@ class MigrationStockService
 
                 return $posting;
             }, $chunk);
-            $documents[] = $this->inventory->openingBalance($actor, $storeId, $postingItems);
+            $documents[] = $this->inventory->openingBalance(
+                $actor,
+                $storeId,
+                $postingItems,
+                migrationId: $migrationId,
+            );
         }
 
         return [

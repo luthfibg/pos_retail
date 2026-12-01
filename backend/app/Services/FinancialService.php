@@ -135,8 +135,16 @@ class FinancialService
             ->where('fund.store_id', $storeId)
             ->where('fund.type', 'main_cash')
             ->where('ledger.entry_type', 'opening_balance')
+            ->where(function ($query) use ($migrationId): void {
+                $query->where('ledger.ref_type', '<>', 'data_migration')
+                    ->orWhere('ledger.ref_id', '<>', $migrationId);
+            })
+            ->where(function ($query) use ($migrationId): void {
+                $query->where('ledger.ref_type', '<>', 'migration_reset')
+                    ->orWhere('ledger.ref_id', '<>', $migrationId);
+            })
             ->exists();
-        if ($alreadyPosted) {
+        if ($alreadyPosted || $this->hasUnreversedMigrationOpeningBalance((int) $funds->first()->id, $migrationId)) {
             throw ValidationException::withMessages([
                 'status' => ['Saldo awal Kas Besar toko ini sudah pernah diposting.'],
             ])->status(409);
@@ -215,8 +223,16 @@ class FinancialService
         $alreadyPosted = DB::table('fund_ledger_entries')
             ->where('fund_account_id', $fundAccountId)
             ->where('entry_type', 'opening_balance')
+            ->where(function ($query) use ($migrationId): void {
+                $query->where('ref_type', '<>', 'data_migration')
+                    ->orWhere('ref_id', '<>', $migrationId);
+            })
+            ->where(function ($query) use ($migrationId): void {
+                $query->where('ref_type', '<>', 'migration_reset')
+                    ->orWhere('ref_id', '<>', $migrationId);
+            })
             ->exists();
-        if ($alreadyPosted) {
+        if ($alreadyPosted || $this->hasUnreversedMigrationOpeningBalance($fundAccountId, $migrationId)) {
             throw ValidationException::withMessages([
                 'cash_registers' => ['Saldo awal untuk mesin kasir ini sudah pernah diposting.'],
             ])->status(409);
@@ -240,6 +256,63 @@ class FinancialService
             'created_by' => (int) $actor->getKey(),
             'note' => null,
         ]);
+    }
+
+    public function reverseMigrationOpeningCash(User $actor, int $storeId, int $migrationId): void
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new LogicException('Opening cash must be reversed inside the caller transaction.');
+        }
+
+        $entries = DB::table('fund_ledger_entries as ledger')
+            ->join('fund_accounts as fund', 'fund.id', '=', 'ledger.fund_account_id')
+            ->where('fund.store_id', $storeId)
+            ->where('ledger.entry_type', 'opening_balance')
+            ->where(function ($query) use ($migrationId): void {
+                $query->where(function ($own) use ($migrationId): void {
+                    $own->where('ledger.ref_type', 'data_migration')->where('ledger.ref_id', $migrationId);
+                })->orWhere(function ($own) use ($migrationId): void {
+                    $own->where('ledger.ref_type', 'migration_reset')->where('ledger.ref_id', $migrationId);
+                });
+            })
+            ->orderBy('ledger.id')
+            ->lockForUpdate()
+            ->get(['ledger.fund_account_id', 'ledger.amount']);
+
+        $netByAccount = [];
+        foreach ($entries as $entry) {
+            $fundId = (int) $entry->fund_account_id;
+            $netByAccount[$fundId] = ($netByAccount[$fundId] ?? 0) + Decimal::money((string) $entry->amount);
+        }
+
+        if ($netByAccount === []) {
+            return;
+        }
+
+        DB::table('fund_accounts')
+            ->where('store_id', $storeId)
+            ->whereIn('id', array_keys($netByAccount))
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id']);
+
+        $occurredAt = now('UTC')->format('Y-m-d H:i:s.v');
+        foreach ($netByAccount as $fundId => $amount) {
+            if ($amount === 0) {
+                continue;
+            }
+
+            DB::table('fund_ledger_entries')->insert([
+                'fund_account_id' => $fundId,
+                'entry_type' => 'opening_balance',
+                'amount' => Decimal::moneyString(-$amount),
+                'ref_type' => 'migration_reset',
+                'ref_id' => $migrationId,
+                'occurred_at' => $occurredAt,
+                'created_by' => (int) $actor->getKey(),
+                'note' => 'Pembalikan saldo migrasi',
+            ]);
+        }
     }
 
     /** @return LengthAwarePaginator<array<string, mixed>> */
@@ -474,6 +547,19 @@ class FinancialService
             ->when($operator !== null && $date !== null, fn ($query) => $query->where('occurred_at', $operator, $date))
             ->selectRaw('coalesce(sum(amount), 0) as balance')
             ->value('balance'));
+    }
+
+    private function hasUnreversedMigrationOpeningBalance(int $fundAccountId, int $migrationId): bool
+    {
+        $latestMigrationEntry = DB::table('fund_ledger_entries')
+            ->where('fund_account_id', $fundAccountId)
+            ->where('entry_type', 'opening_balance')
+            ->whereIn('ref_type', ['data_migration', 'migration_reset'])
+            ->where('ref_id', $migrationId)
+            ->orderByDesc('id')
+            ->value('ref_type');
+
+        return $latestMigrationEntry === 'data_migration';
     }
 
     private function paidAt(?string $date): string

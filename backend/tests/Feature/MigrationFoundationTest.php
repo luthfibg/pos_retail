@@ -54,7 +54,11 @@ class MigrationFoundationTest extends SeededTestCase
         $admin = $this->signIn('Admin');
         $storeId = $this->storeId();
 
-        foreach (['in_progress' => true, 'completed' => true, 'removed' => false] as $status => $accessible) {
+        foreach ([
+            'in_progress' => ['in_progress', true],
+            'completed' => ['completed', false],
+            'removed' => ['not_started', true],
+        ] as $status => [$expectedStatus, $accessible]) {
             DB::table('data_migrations')->updateOrInsert(
                 ['store_id' => $storeId],
                 [
@@ -67,7 +71,7 @@ class MigrationFoundationTest extends SeededTestCase
 
             $this->getJson('/api/migration/status')
                 ->assertOk()
-                ->assertJsonPath('data.status', $status)
+                ->assertJsonPath('data.status', $expectedStatus)
                 ->assertJsonPath('data.accessible', $accessible);
         }
 

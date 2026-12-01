@@ -162,6 +162,7 @@ export interface MigrationBlocker {
 
 export interface MigrationSummary {
   status: MigrationStatusCode;
+  reset_available?: boolean;
   cash: {
     state: MigrationStageState;
     amount: Decimal | null;

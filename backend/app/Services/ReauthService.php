@@ -24,8 +24,7 @@ class ReauthService
         private AuditLogger $audit,
         private AuthorizationKeyService $keys,
         private StoreContext $stores,
-    ) {
-    }
+    ) {}
 
     /** Mode kredensial persetujuan pada toko pengguna tersebut. */
     public function mode(?User $user): string
@@ -60,11 +59,27 @@ class ReauthService
      */
     public function confirm(string $username, string $password, string $permission, ?User $requester = null, ?string $key = null): User
     {
+        return $this->authenticate($username, $password, $permission, $requester, $key, false);
+    }
+
+    public function confirmPassword(string $username, string $password, string $permission, ?User $requester = null): User
+    {
+        return $this->authenticate($username, $password, $permission, $requester, null, true);
+    }
+
+    private function authenticate(
+        string $username,
+        string $password,
+        string $permission,
+        ?User $requester,
+        ?string $key,
+        bool $passwordOnly,
+    ): User {
         $limiter = 'reauth:'.Str::lower($username);
         $max = (int) config('pos.reauth_max_attempts', 5);
 
         $approver = User::where('username', $username)->first();
-        $mode = $this->mode($requester ?? $approver);
+        $mode = $passwordOnly ? 'password' : $this->mode($requester ?? $approver);
         $field = $mode === 'password' ? 'approver_password' : 'approver_key';
 
         if (RateLimiter::tooManyAttempts($limiter, $max)) {
@@ -77,10 +92,10 @@ class ReauthService
             && $approver->is_active
             && $this->permissions->allows($approver, $permission);
 
-        if ($valid && $mode !== 'key') {
+        if ($valid && ($passwordOnly || $mode !== 'key')) {
             $valid = Hash::check($password, $approver->password_hash);
         }
-        if ($valid && $mode !== 'password') {
+        if ($valid && ! $passwordOnly && $mode !== 'password') {
             $valid = $key !== null && $key !== '' && $this->keys->verify($approver, $key);
         }
 

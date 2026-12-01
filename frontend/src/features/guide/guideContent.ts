@@ -752,6 +752,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
         kind: 'table', title: 'Bagian', head: ['Bagian', 'Fungsi'],
         rows: [
           ['Nama toko', 'Nama toko yang tampil'],
+          ['Reset migrasi data', 'Reset migrasi yang selesai dengan password Owner jika belum dipakai operasional'],
           ['Pembagian tugas toko', 'Dinonaktifkan sementara; tidak dapat diubah dari Pengaturan'],
           ['Gudang', 'Pengaturan dinonaktifkan sementara'],
           ['Pemantauan stok', 'Batas stok untuk permintaan pembelian otomatis'],

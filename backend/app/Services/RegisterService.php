@@ -77,12 +77,16 @@ class RegisterService
 
         $migratedOpening = DB::table('fund_ledger_entries as ledger')
             ->join('fund_accounts as fund', 'fund.id', '=', 'ledger.fund_account_id')
+            ->join('data_migrations as migration', function ($join): void {
+                $join->on('migration.id', '=', 'ledger.ref_id')
+                    ->where('migration.status', '=', 'completed');
+            })
             ->where('fund.store_id', $storeId)
             ->where('fund.register_id', $registerId)
             ->where('fund.type', 'petty_cash')
             ->where('ledger.entry_type', 'opening_balance')
             ->where('ledger.ref_type', 'data_migration')
-            ->orderByDesc('ledger.occurred_at')
+            ->orderByDesc('ledger.id')
             ->first(['ledger.amount', 'ledger.occurred_at']);
 
         if ($previousShift !== null && (

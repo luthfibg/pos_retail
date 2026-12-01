@@ -2,7 +2,7 @@
  * Daftar bagian layar Pengaturan. Satu sumber untuk: isi layar, indeks kategori, izin akses, dan pengalihan rute lama.
  * Izin hanya untuk tampilan; backend tetap penentu akhir.
  */
-export type SectionId = 'store-name' | 'admin-model' | 'warehouse' | 'stock-monitoring' | 'purchase-order-owner' | 'bank-accounts' | 'stock-authority' | 'opname' | 'registers' | 'vat' | 'float-policy' | 'users' | 'approval-auth' | 'annual-receivable';
+export type SectionId = 'store-name' | 'admin-model' | 'warehouse' | 'stock-monitoring' | 'purchase-order-owner' | 'bank-accounts' | 'stock-authority' | 'opname' | 'registers' | 'vat' | 'float-policy' | 'users' | 'approval-auth' | 'annual-receivable' | 'migration-reset';
 export type GroupId = 'store' | 'inventory' | 'sales' | 'cash' | 'accounts' | 'billing';
 
 export interface SettingsSection {
@@ -31,6 +31,11 @@ export const SECTIONS: ReadonlyArray<SettingsSection> = [
     id: 'store-name', group: 'store', title: 'Nama toko', permission: 'settings.manage', defaultOpen: true,
     description: 'Ubah nama toko yang ditampilkan tanpa mengubah kode, mata uang, atau zona waktu.',
     keywords: ['nama', 'identitas', 'retail', 'toko'],
+  },
+  {
+    id: 'migration-reset', group: 'store', title: 'Reset migrasi data', permission: 'migration.manage', defaultOpen: true,
+    description: 'Buka kembali migrasi yang sudah selesai setelah autentikasi Owner dan pemeriksaan keamanan.',
+    keywords: ['migrasi', 'reset', 'saldo awal', 'stok awal'],
   },
   {
     id: 'admin-model', group: 'store', title: 'Pembagian tugas toko', permission: 'settings.manage', defaultOpen: false, disabled: true,

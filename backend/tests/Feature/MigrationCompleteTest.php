@@ -153,20 +153,189 @@ class MigrationCompleteTest extends SeededTestCase
         ]]])->assertStatus(409)->assertJsonValidationErrors(['status']);
         $this->getJson('/api/migration/summary')
             ->assertOk()
+            ->assertJsonPath('data.reset_available', true)
             ->assertJsonPath('data.snapshot.cutover_date', $migration->cutover_date);
         $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))
             ->assertStatus(409)
             ->assertJsonValidationErrors(['status']);
-        $this->postJson('/api/migration/remove', $this->ownerCredentials($owner))
+        $this->getJson('/api/migration/status')
             ->assertOk()
-            ->assertJsonPath('data.status', 'removed');
+            ->assertJsonPath('data.status', 'completed')
+            ->assertJsonPath('data.accessible', false);
         $this->assertDatabaseHas('data_migrations', [
             'id' => (int) $migration->id,
-            'status' => 'removed',
+            'status' => 'completed',
         ]);
         $this->assertNotNull(DB::table('data_migrations')->where('id', $migration->id)->value('summary'));
         $this->assertSame(1, DB::table('inventory_movements')->where('product_id', $owner['product_id'])->count());
         $this->assertSame(1, DB::table('fund_ledger_entries')->where('ref_id', $migration->id)->count());
+    }
+
+    public function test_reset_reverses_postings_and_reopens_migration_for_a_new_completion(): void
+    {
+        $owner = $this->prepareConfirmedMigration('550.00');
+        DB::table('data_migration_stock_lines')
+            ->where('product_id', $owner['product_id'])
+            ->update(['unit_cost' => '1500.0000']);
+        $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))->assertOk();
+        $migrationId = (int) DB::table('data_migrations')->where('store_id', $this->storeId())->value('id');
+        $this->assertSame('1500.0000', DB::table('products')->where('id', $owner['product_id'])->value('unit_cost'));
+
+        $this->postJson('/api/migration/reset', $this->ownerCredentials($owner))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'in_progress');
+
+        $this->assertDatabaseHas('data_migrations', [
+            'id' => $migrationId,
+            'status' => 'in_progress',
+            'completed_at' => null,
+            'cash_confirmed_at' => null,
+            'stock_confirmed_at' => null,
+            'receivables_confirmed_at' => null,
+        ]);
+        $this->assertSame('0.000', DB::table('inventory_balances')
+            ->where('product_id', $owner['product_id'])
+            ->sum('qty_sellable'));
+        $this->assertSame(2, DB::table('inventory_movements')
+            ->where('data_migration_id', $migrationId)
+            ->count());
+        $this->assertDatabaseHas('inventory_movements', [
+            'data_migration_id' => $migrationId,
+            'ref_type' => 'migration_reset',
+            'movement_type' => 'opening_balance',
+            'from_bucket' => 'sellable',
+        ]);
+        $this->assertSame(0, DB::table('customer_opening_receivables')->where('migration_id', $migrationId)->count());
+        $this->assertSame('1000.0000', DB::table('products')->where('id', $owner['product_id'])->value('unit_cost'));
+        $this->assertDatabaseHas('fund_ledger_entries', [
+            'ref_type' => 'migration_reset',
+            'ref_id' => $migrationId,
+            'amount' => '-1250.00',
+        ]);
+        $this->assertDatabaseHas('fund_ledger_entries', [
+            'ref_type' => 'migration_reset',
+            'ref_id' => $migrationId,
+            'amount' => '-550.00',
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'migration.reset',
+            'entity_id' => $migrationId,
+        ]);
+
+        $this->postJson('/api/migration/cash/confirm')->assertOk();
+        $this->postJson('/api/migration/stock/confirm', ['empty' => false])->assertOk();
+        $this->postJson('/api/migration/receivables/confirm', ['empty' => false])->assertOk();
+        $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'completed');
+        $this->assertSame('3.000', DB::table('inventory_balances')
+            ->where('product_id', $owner['product_id'])
+            ->sum('qty_sellable'));
+        $this->assertSame('1500.0000', DB::table('products')->where('id', $owner['product_id'])->value('unit_cost'));
+        $this->assertSame(1, DB::table('customer_opening_receivables')->where('migration_id', $migrationId)->count());
+    }
+
+    public function test_reset_deletes_unused_profiles_created_by_migration_and_restores_editable_line(): void
+    {
+        $owner = $this->prepareConfirmedMigration();
+        $migrationId = (int) DB::table('data_migrations')->where('store_id', $this->storeId())->value('id');
+        DB::table('data_migration_receivable_lines')->where('migration_id', $migrationId)->delete();
+        DB::table('data_migration_receivable_lines')->insert([
+            'migration_id' => $migrationId,
+            'customer_id' => null,
+            'amount' => '325.00',
+            'customer_no' => 'MIG-NEW-CUSTOMER',
+            'ktp_no' => '1234567890123456',
+            'name' => 'Debitur Baru Migrasi',
+            'phone' => '081234567890',
+            'address' => 'Alamat rumah',
+            'domicile' => 'Domisili',
+            'company_name' => 'Pabrik',
+            'position' => 'Operator',
+            'department' => 'Produksi',
+            'employment_type' => 'permanent',
+            'employment_start_date' => '2025-01-01',
+            'hrd_name' => 'HRD',
+            'hrd_phone' => '081234567891',
+            'supervisor_name' => 'Atasan',
+            'supervisor_phone' => '081234567892',
+        ]);
+        $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))->assertOk();
+
+        $customerId = (int) DB::table('customers')->where('customer_no', 'MIG-NEW-CUSTOMER')->value('id');
+        $this->assertNotSame(0, $customerId);
+        $this->assertDatabaseHas('data_migration_receivable_lines', [
+            'migration_id' => $migrationId,
+            'customer_id' => $customerId,
+            'customer_created_by_migration' => true,
+        ]);
+
+        $this->postJson('/api/migration/reset', array_merge($this->ownerCredentials($owner), [
+            'approver_password' => 'incorrect-password',
+        ]))->assertUnprocessable()->assertJsonValidationErrors(['approver_password']);
+        $this->assertDatabaseHas('data_migrations', [
+            'id' => $migrationId,
+            'status' => 'completed',
+        ]);
+
+        $this->postJson('/api/migration/reset', $this->ownerCredentials($owner))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'in_progress');
+        $this->assertDatabaseMissing('customers', ['id' => $customerId]);
+        $this->assertDatabaseHas('data_migration_receivable_lines', [
+            'migration_id' => $migrationId,
+            'customer_id' => null,
+            'customer_no' => 'MIG-NEW-CUSTOMER',
+            'customer_created_by_migration' => false,
+        ]);
+    }
+
+    public function test_reset_is_blocked_while_a_post_migration_cashier_shift_exists(): void
+    {
+        $owner = $this->prepareConfirmedMigration('550.00');
+        $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))->assertOk();
+
+        $this->signIn('Kasir');
+        $this->postJson('/api/shifts/open', ['register_id' => $owner['register_id']])->assertCreated();
+        $this->signIn('Admin');
+
+        $this->postJson('/api/migration/reset', $this->ownerCredentials($owner))
+            ->assertStatus(409)
+            ->assertJsonValidationErrors(['migration']);
+        $this->assertDatabaseHas('data_migrations', [
+            'store_id' => $this->storeId(),
+            'status' => 'completed',
+        ]);
+    }
+
+    public function test_reset_is_blocked_when_a_migrated_product_has_later_stock_movements(): void
+    {
+        $owner = $this->prepareConfirmedMigration();
+        $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))->assertOk();
+        $migration = DB::table('data_migrations')->where('store_id', $this->storeId())->first();
+        $admin = DB::table('users')->where('username', 'migration-admin')->first();
+
+        DB::table('inventory_movements')->insert([
+            'store_id' => $this->storeId(),
+            'product_id' => $owner['product_id'],
+            'qty' => '1.000',
+            'movement_type' => 'adjustment',
+            'ref_type' => 'test_adjustment',
+            'ref_id' => 999,
+            'occurred_at' => now(),
+            'created_by' => (int) $admin->id,
+        ]);
+
+        $this->postJson('/api/migration/reset', $this->ownerCredentials($owner))
+            ->assertStatus(409)
+            ->assertJsonValidationErrors(['migration']);
+        $this->assertDatabaseHas('data_migrations', [
+            'id' => (int) $migration->id,
+            'status' => 'completed',
+        ]);
+        $this->assertSame(1, DB::table('customer_opening_receivables')
+            ->where('migration_id', $migration->id)
+            ->count());
     }
 
     public function test_completion_posts_register_cash_and_uses_it_as_the_first_shift_balance(): void
@@ -339,50 +508,44 @@ class MigrationCompleteTest extends SeededTestCase
         ])->assertForbidden();
     }
 
-    public function test_remove_is_allowed_before_migration_is_started(): void
+    public function test_migration_remains_available_before_it_is_started(): void
     {
         $this->signIn('Admin');
-        $owner = $this->makeUser('Owner', 'migration-owner', 'owner-secret-123');
-        DB::table('settings')->insert([
-            'store_id' => $this->storeId(),
-            'setting_key' => 'purchase_order_owner_user_id',
-            'setting_value' => json_encode((int) $owner->getKey()),
-        ]);
-        $credentials = [
-            'approver_user_id' => (int) $owner->getKey(),
-            'approver_username' => (string) $owner->getAttribute('username'),
-            'approver_password' => 'owner-secret-123',
-        ];
-
-        $this->postJson('/api/migration/remove', $credentials)
-            ->assertOk()
-            ->assertJsonPath('data.status', 'removed');
         $this->getJson('/api/migration/status')
             ->assertOk()
-            ->assertJsonPath('data.status', 'removed')
-            ->assertJsonPath('data.accessible', false);
+            ->assertJsonPath('data.status', 'not_started')
+            ->assertJsonPath('data.accessible', true);
+        $this->assertSame(0, DB::table('data_migrations')->where('store_id', $this->storeId())->count());
     }
 
-    public function test_remove_is_rejected_while_migration_is_in_progress(): void
+    public function test_legacy_removed_migration_without_postings_can_be_started_again(): void
     {
         $this->signIn('Admin');
-        $owner = $this->makeUser('Owner', 'migration-owner', 'owner-secret-123');
-        DB::table('settings')->insert([
+        DB::table('data_migrations')->insert([
             'store_id' => $this->storeId(),
-            'setting_key' => 'purchase_order_owner_user_id',
-            'setting_value' => json_encode((int) $owner->getKey()),
+            'status' => 'removed',
+            'removed_at' => now(),
+            'created_at' => now(),
         ]);
-        $this->postJson('/api/migration/start')->assertCreated();
 
-        $this->postJson('/api/migration/remove', [
-            'approver_user_id' => (int) $owner->getKey(),
-            'approver_username' => (string) $owner->getAttribute('username'),
-            'approver_password' => 'owner-secret-123',
-        ])->assertStatus(409)->assertJsonValidationErrors(['status']);
-
+        $this->getJson('/api/migration/status')
+            ->assertOk()
+            ->assertJsonPath('data.status', 'not_started')
+            ->assertJsonPath('data.accessible', true);
+        $this->postJson('/api/migration/start')
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'in_progress');
         $this->assertDatabaseHas('data_migrations', [
             'store_id' => $this->storeId(),
             'status' => 'in_progress',
+            'removed_at' => null,
         ]);
+    }
+
+    public function test_manual_migration_removal_endpoint_is_not_available(): void
+    {
+        $this->signIn('Admin');
+        $this->postJson('/api/migration/remove', [])->assertNotFound();
+        $this->assertSame(0, DB::table('data_migrations')->where('store_id', $this->storeId())->count());
     }
 }

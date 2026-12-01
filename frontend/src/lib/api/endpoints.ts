@@ -66,12 +66,11 @@ export const migrationApi = {
     '/migration/complete',
     { method: 'POST', body: credentials },
   ).then((r) => r.data),
-  remove: (credentials: {
+  reset: (credentials: {
     approver_user_id?: number;
     approver_username: string;
-    approver_password?: string;
-    approver_key?: string;
-  }) => api<{ data: { status: 'removed' } }>('/migration/remove', { method: 'POST', body: credentials }).then((r) => r.data),
+    approver_password: string;
+  }) => api<{ data: { status: 'in_progress' } }>('/migration/reset', { method: 'POST', body: credentials }).then((r) => r.data),
   saveCash: (input: MigrationCashInput) =>
     api<{ data: MigrationStage }>('/migration/cash', { method: 'PUT', body: input }).then((r) => r.data),
   confirmCash: () =>
