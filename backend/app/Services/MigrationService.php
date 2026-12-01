@@ -13,7 +13,7 @@ class MigrationService
         ['key' => 'cash', 'label' => 'Saldo Awal'],
         ['key' => 'stock', 'label' => 'Stok Awal'],
         ['key' => 'receivables', 'label' => 'Piutang Debitur'],
-        ['key' => 'summary', 'label' => 'Resume'],
+        ['key' => 'summary', 'label' => 'Kesimpulan'],
     ];
 
     public function __construct(

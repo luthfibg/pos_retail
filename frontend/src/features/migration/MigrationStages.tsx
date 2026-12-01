@@ -66,21 +66,23 @@ function SummaryValues({ summary }: { summary: MigrationSummary }) {
 }
 
 function BlockerList({ items, title }: { items: MigrationBlocker[]; title: string }) {
-  if (items.length === 0) return null;
-
   return (
-    <section className="space-y-2">
+    <section className="space-y-2 rounded-md border border-orange-200 bg-orange-50 p-3 text-orange-800">
       <h3 className="text-sm font-semibold">{title}</h3>
-      <ul className="list-inside list-disc space-y-1 text-sm text-slate-700">
-        {items.map((item) => {
-          const to = blockerPath(item.code);
-          return (
-            <li key={item.code}>
-              {to ? <Link className="text-blue-700 underline" to={to}>{item.message}</Link> : item.message}
-            </li>
-          );
-        })}
-      </ul>
+      {items.length > 0 ? (
+        <ul className="list-inside list-disc space-y-1 text-sm">
+          {items.map((item) => {
+            const to = blockerPath(item.code);
+            return (
+              <li key={item.code}>
+                {to ? <Link className="font-medium text-orange-900 underline hover:text-orange-950" to={to}>{item.message}</Link> : item.message}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-sm">Tidak ada.</p>
+      )}
     </section>
   );
 }
@@ -360,7 +362,7 @@ export function SummaryStage() {
 
   return (
     <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
-      <h2 className="text-lg font-semibold">Resume Migrasi</h2>
+      <h2 className="text-lg font-semibold">Kesimpulan Migrasi</h2>
       <ErrorNotice error={summaryQuery.error} />
       {status.status === 'not_started' ? (
         <div className="space-y-3">
@@ -433,8 +435,12 @@ export function SummaryStage() {
                   </Link>
                 ))}
               </div>
-              <BlockerList items={summary.blockers} title="Belum dapat diselesaikan" />
-              <BlockerList items={summary.warnings} title="Peringatan" />
+              {(summary.blockers.length > 0 || summary.warnings.length > 0) && (
+                <div className="grid gap-3 md:grid-cols-2">
+                  <BlockerList items={summary.blockers} title="Belum selesai" />
+                  <BlockerList items={summary.warnings} title="Peringatan" />
+                </div>
+              )}
               <button
                 type="button"
                 disabled={!summary.can_complete || busy}
