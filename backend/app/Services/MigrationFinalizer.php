@@ -38,6 +38,7 @@ class MigrationFinalizer
             'cash' => [
                 'state' => $cash['state'],
                 'amount' => $cash['amount'],
+                'registers' => $cash['cash_registers'],
             ],
             'stock' => [
                 'state' => $stockStage['state'],
@@ -99,6 +100,36 @@ class MigrationFinalizer
                 (int) $migration->id,
                 $migration->cash_note,
             );
+            $registerAmounts = $migration->cash_register_amounts === null
+                ? []
+                : json_decode((string) $migration->cash_register_amounts, true, 512, JSON_THROW_ON_ERROR);
+            $registerCashSummary = [];
+            foreach ($registerAmounts as $registerId => $amount) {
+                $register = DB::table('registers')
+                    ->where('store_id', $storeId)
+                    ->where('id', (int) $registerId)
+                    ->first(['name']);
+                if ($register === null) {
+                    throw ValidationException::withMessages([
+                        'cash_registers' => ['Mesin kasir untuk saldo awal tidak lagi tersedia.'],
+                    ])->status(409);
+                }
+
+                $normalizedAmount = Decimal::moneyString(Decimal::money((string) $amount));
+                $registerCashSummary[] = [
+                    'register_id' => (int) $registerId,
+                    'name' => (string) $register->name,
+                    'amount' => $normalizedAmount,
+                    'ledger_entry_id' => $this->financial->postOpeningRegisterCash(
+                        $actor,
+                        $storeId,
+                        (int) $registerId,
+                        $normalizedAmount,
+                        $cutoverDate,
+                        (int) $migration->id,
+                    ),
+                ];
+            }
             $receivables = $this->receivables->postReceivables(
                 $actor,
                 $storeId,
@@ -111,6 +142,7 @@ class MigrationFinalizer
                 'cash' => [
                     'amount' => $cashAmount,
                     'ledger_entry_id' => $cashLedgerEntryId,
+                    'registers' => $registerCashSummary,
                 ],
                 'stock' => [
                     'documents' => $stock['documents'],
@@ -204,6 +236,7 @@ class MigrationFinalizer
                     'cash_amount' => null,
                     'cash_note' => null,
                     'cash_confirmed_at' => null,
+                    'cash_register_amounts' => null,
                 ]);
             }
 

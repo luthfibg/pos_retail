@@ -3,13 +3,14 @@
 namespace Tests\Feature;
 
 use App\Services\PurchaseRequisitionService;
+use App\Services\RegisterService;
 use Illuminate\Support\Facades\DB;
 use Tests\SeededTestCase;
 
 class MigrationCompleteTest extends SeededTestCase
 {
-    /** @return array{owner_id: int, owner_username: string, product_id: int, customer_id: int} */
-    private function prepareConfirmedMigration(): array
+    /** @return array{owner_id: int, owner_username: string, product_id: int, customer_id: int, register_id: ?int} */
+    private function prepareConfirmedMigration(?string $registerAmount = null): array
     {
         $admin = $this->signIn('Admin', 'migration-admin');
         $owner = $this->makeUser('Owner', 'migration-owner', 'owner-secret-123');
@@ -47,7 +48,15 @@ class MigrationCompleteTest extends SeededTestCase
         ]);
 
         $this->postJson('/api/migration/start')->assertCreated();
-        $this->putJson('/api/migration/cash', ['amount' => '1250.00', 'note' => null])->assertOk();
+        $cashInput = ['amount' => '1250.00', 'note' => null];
+        $registerId = null;
+        if ($registerAmount !== null) {
+            $registerId = (int) DB::table('registers')->where('store_id', $storeId)->value('id');
+            $cashInput['cash_registers'] = [
+                ['register_id' => $registerId, 'amount' => $registerAmount],
+            ];
+        }
+        $this->putJson('/api/migration/cash', $cashInput)->assertOk();
         $this->postJson('/api/migration/cash/confirm')->assertOk();
         $this->postJson('/api/migration/stock-lines', ['items' => [[
             'product_id' => $productId,
@@ -66,6 +75,7 @@ class MigrationCompleteTest extends SeededTestCase
             'owner_username' => (string) $owner->getAttribute('username'),
             'product_id' => $productId,
             'customer_id' => $customerId,
+            'register_id' => $registerId,
         ];
     }
 
@@ -157,6 +167,121 @@ class MigrationCompleteTest extends SeededTestCase
         $this->assertNotNull(DB::table('data_migrations')->where('id', $migration->id)->value('summary'));
         $this->assertSame(1, DB::table('inventory_movements')->where('product_id', $owner['product_id'])->count());
         $this->assertSame(1, DB::table('fund_ledger_entries')->where('ref_id', $migration->id)->count());
+    }
+
+    public function test_completion_posts_register_cash_and_uses_it_as_the_first_shift_balance(): void
+    {
+        $owner = $this->prepareConfirmedMigration('550.00');
+        $registerId = $owner['register_id'];
+        $this->assertNotNull($registerId);
+
+        $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))
+            ->assertOk()
+            ->assertJsonPath('data.summary.cash.registers.0.register_id', $registerId)
+            ->assertJsonPath('data.summary.cash.registers.0.amount', '550.00');
+
+        $fundAccountId = DB::table('fund_accounts')
+            ->where('store_id', $this->storeId())
+            ->where('register_id', $registerId)
+            ->where('type', 'petty_cash')
+            ->value('id');
+        $migrationId = DB::table('data_migrations')->where('store_id', $this->storeId())->value('id');
+        $this->assertDatabaseHas('fund_ledger_entries', [
+            'fund_account_id' => $fundAccountId,
+            'entry_type' => 'opening_balance',
+            'amount' => '550.00',
+            'ref_type' => 'data_migration',
+            'ref_id' => $migrationId,
+        ]);
+
+        $this->getJson('/api/registers/available')
+            ->assertOk()
+            ->assertJsonPath('data.0.opening_balance', '550.00');
+
+        $this->signIn('Kasir');
+        $this->postJson('/api/shifts/open', ['register_id' => $registerId])
+            ->assertCreated()
+            ->assertJsonPath('data.opening_balance', '550.00');
+    }
+
+    public function test_active_shift_blocks_migration_of_that_register_cash_balance(): void
+    {
+        $owner = $this->prepareConfirmedMigration('550.00');
+        $registerId = $owner['register_id'];
+        $this->assertNotNull($registerId);
+
+        $this->signIn('Kasir');
+        $this->postJson('/api/shifts/open', ['register_id' => $registerId])->assertCreated();
+
+        $this->signIn('Admin');
+        $this->getJson('/api/migration/summary')
+            ->assertOk()
+            ->assertJsonFragment(['code' => 'cash_register_shift_open']);
+        $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['migration']);
+
+        $this->assertSame(
+            0,
+            DB::table('fund_ledger_entries')
+                ->where('ref_type', 'data_migration')
+                ->where('entry_type', 'opening_balance')
+                ->count(),
+        );
+    }
+
+    public function test_explicit_zero_register_balance_is_saved_as_the_cutover_balance(): void
+    {
+        $owner = $this->prepareConfirmedMigration('0.00');
+        $registerId = $owner['register_id'];
+        $this->assertNotNull($registerId);
+
+        $response = $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))
+            ->assertOk()
+            ->assertJsonPath('data.summary.cash.registers.0.amount', '0.00');
+        $ledgerEntryId = $response->json('data.summary.cash.registers.0.ledger_entry_id');
+        $this->assertNotNull($ledgerEntryId);
+
+        $fundAccountId = DB::table('fund_accounts')
+            ->where('store_id', $this->storeId())
+            ->where('register_id', $registerId)
+            ->where('type', 'petty_cash')
+            ->value('id');
+        $this->assertDatabaseHas('fund_ledger_entries', [
+            'id' => $ledgerEntryId,
+            'fund_account_id' => $fundAccountId,
+            'entry_type' => 'opening_balance',
+            'amount' => '0.00',
+            'ref_type' => 'data_migration',
+        ]);
+    }
+
+    public function test_migration_balance_takes_effect_after_a_pre_cutover_closed_shift(): void
+    {
+        $storeId = $this->storeId();
+        $registerId = (int) DB::table('registers')->where('store_id', $storeId)->value('id');
+        $cashier = $this->makeUser('Kasir', 'migration-before-cutover');
+        $closedAt = now('Asia/Jakarta')->startOfDay()->subDay()->utc();
+        DB::table('cash_shifts')->insert([
+            'store_id' => $storeId,
+            'doc_number' => 'MIG-OLD-SHIFT',
+            'register_id' => $registerId,
+            'cashier_id' => (int) $cashier->getKey(),
+            'opening_balance' => '300.00',
+            'float_kept' => '300.00',
+            'status' => 'closed',
+            'opened_at' => $closedAt->copy()->subHour(),
+            'closed_at' => $closedAt,
+        ]);
+        $owner = $this->prepareConfirmedMigration('0.00');
+
+        $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))
+            ->assertOk()
+            ->assertJsonPath('data.summary.cash.registers.0.amount', '0.00');
+        $this->assertSame(
+            '0.00',
+            app(RegisterService::class)->openingBalance($storeId, $registerId),
+        );
     }
 
     public function test_completion_rolls_back_all_postings_when_pr_refresh_fails(): void

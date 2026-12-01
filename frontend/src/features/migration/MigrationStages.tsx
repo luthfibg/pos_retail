@@ -7,7 +7,7 @@ import { LocalDecimalInput } from '@/components/ui/LocalDecimalInput';
 import { Modal } from '@/components/ui/Modal';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { migrationApi, settingsApi } from '@/lib/api/endpoints';
-import type { ApprovalAuthMode, MigrationBlocker, MigrationSummary } from '@/lib/api/types';
+import type { ApprovalAuthMode, MigrationBlocker, MigrationCashRegister, MigrationSummary } from '@/lib/api/types';
 import { formatQty, formatRupiah } from '@/lib/format';
 import { buildMigrationCashInput, validateMigrationCash } from './migrationCashForm';
 import { useMigrationContext } from './MigrationLayout';
@@ -38,11 +38,18 @@ function blockerPath(code: string): string | null {
 }
 
 function SummaryValues({ summary }: { summary: MigrationSummary }) {
+  const registersWithAmounts = summary.cash.registers.filter((register) => register.amount !== null);
+
   return (
     <dl className="grid gap-3 text-sm sm:grid-cols-3">
       <div className="rounded-md bg-slate-50 p-3">
         <dt className="text-slate-600">Saldo Kas Besar · {migrationStageIndicator(summary.cash.state)}</dt>
         <dd className="mt-1 font-semibold tabular-nums">{formatRupiah(summary.cash.amount)}</dd>
+        {registersWithAmounts.map((register) => (
+          <dd key={register.register_id} className="mt-1 text-slate-700">
+            {register.name}: {formatRupiah(register.amount)}
+          </dd>
+        ))}
       </div>
       <div className="rounded-md bg-slate-50 p-3">
         <dt className="text-slate-600">Stok Awal · {migrationStageIndicator(summary.stock.state)}</dt>
@@ -84,12 +91,14 @@ export function CashStage() {
   const queryClient = useQueryClient();
   const [amount, setAmount] = useState(stage?.amount ?? '');
   const [note, setNote] = useState(stage?.note ?? '');
+  const [cashRegisters, setCashRegisters] = useState<MigrationCashRegister[]>(stage?.cash_registers ?? []);
   const [editing, setEditing] = useState(stage?.state !== 'confirmed');
 
   useEffect(() => {
     setAmount(stage?.amount ?? '');
     setNote(stage?.note ?? '');
-  }, [stage?.amount, stage?.note]);
+    setCashRegisters(stage?.cash_registers ?? []);
+  }, [stage?.amount, stage?.note, stage?.cash_registers]);
 
   useEffect(() => {
     setEditing(status.status !== 'completed' && stage?.state !== 'confirmed');
@@ -112,12 +121,26 @@ export function CashStage() {
 
   if (!stage) return null;
 
-  const values = { amount, note };
+  const values = {
+    amount,
+    note,
+    registers: cashRegisters.map(({ register_id, amount: registerAmount }) => ({
+      register_id,
+      amount: registerAmount ?? '',
+    })),
+  };
   const errors = validateMigrationCash(values);
   const input = buildMigrationCashInput(values);
+  const savedRegisterAmounts = stage.cash_registers ?? [];
+  const registerAmountsMatch = input !== null
+    && input.cash_registers.length === savedRegisterAmounts.length
+    && input.cash_registers.every((register, index) =>
+      register.register_id === savedRegisterAmounts[index]?.register_id
+      && register.amount === savedRegisterAmounts[index]?.amount);
   const hasUnsavedChanges = input === null
     || input.amount !== (stage.amount ?? null)
     || input.note !== (stage.note ?? null);
+  const isDirty = hasUnsavedChanges || !registerAmountsMatch;
   const readOnly = status.status === 'completed';
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -127,7 +150,15 @@ export function CashStage() {
 
   function reopen() {
     if (stage?.amount == null) return;
-    save.mutate({ amount: stage.amount, note: stage.note ?? null });
+    const savedValues = buildMigrationCashInput({
+      amount: stage.amount,
+      note: stage.note ?? '',
+      registers: (stage.cash_registers ?? []).map((register) => ({
+        register_id: register.register_id,
+        amount: register.amount ?? '',
+      })),
+    });
+    if (savedValues) save.mutate(savedValues);
   }
 
   if (status.status === 'not_started') {
@@ -158,6 +189,16 @@ export function CashStage() {
               <dt className="text-slate-600">Saldo Kas Besar</dt>
               <dd className="font-semibold tabular-nums">{formatRupiah(stage.amount)}</dd>
             </div>
+            {(stage.cash_registers ?? []).map((register) => (
+              <div key={register.register_id} className="flex justify-between gap-4">
+                <dt className="text-slate-600">
+                  Saldo Kasir · {register.name}{register.is_active ? '' : ' (nonaktif)'}
+                </dt>
+                <dd className="font-semibold tabular-nums">
+                  {register.amount === null ? 'Tidak dimigrasikan' : formatRupiah(register.amount)}
+                </dd>
+              </div>
+            ))}
             {stage.note && (
               <div className="flex justify-between gap-4">
                 <dt className="text-slate-600">Catatan</dt>
@@ -189,6 +230,33 @@ export function CashStage() {
               onChange={setAmount}
             />
           </Field>
+          <div className="space-y-2">
+            <div>
+              <h3 className="text-sm font-medium text-slate-900">Saldo Kasir</h3>
+              <p className="text-xs text-slate-500">
+                Isi jumlah uang per mesin kasir. Kolom boleh dikosongkan jika saldonya tidak dimigrasikan.
+              </p>
+            </div>
+            {cashRegisters.length === 0 ? (
+              <p className="text-sm text-slate-500">Belum ada mesin kasir terdaftar.</p>
+            ) : cashRegisters.map((register, index) => (
+              <Field
+                key={register.register_id}
+                label={`${register.name}${register.is_active ? '' : ' (nonaktif)'}`}
+                error={errors.registers?.[register.register_id]}
+              >
+                <LocalDecimalInput
+                  className={inputCls}
+                  kind="price"
+                  min="0"
+                  aria-invalid={Boolean(errors.registers?.[register.register_id])}
+                  value={register.amount ?? ''}
+                  onChange={(value) => setCashRegisters((current) => current.map((item, itemIndex) =>
+                    itemIndex === index ? { ...item, amount: value || null } : item))}
+                />
+              </Field>
+            ))}
+          </div>
           <Field label="Catatan" error={errors.note}>
             <input
               className={inputCls}
@@ -209,7 +277,7 @@ export function CashStage() {
               type="button"
               disabled={
                 !stage.amount
-                || hasUnsavedChanges
+                || isDirty
                 || save.isPending
                 || confirm.isPending
                 || readOnly
@@ -330,6 +398,11 @@ export function SummaryStage() {
                   <div className="rounded-md bg-slate-50 p-3">
                     <dt className="text-slate-600">Kas diposting</dt>
                     <dd className="mt-1 font-semibold">{formatRupiah(summary.snapshot.cash.amount)}</dd>
+                    {summary.snapshot.cash.registers?.map((register) => (
+                      <dd key={register.register_id} className="mt-1 text-slate-700">
+                        {register.name}: {formatRupiah(register.amount)}
+                      </dd>
+                    ))}
                   </div>
                   <div className="rounded-md bg-slate-50 p-3">
                     <dt className="text-slate-600">Stok diposting</dt>

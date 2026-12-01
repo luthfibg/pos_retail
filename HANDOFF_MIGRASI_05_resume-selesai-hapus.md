@@ -4,7 +4,7 @@ Proyek: POS Retail SMK · Seri: Migrasi Data (Handoff #5 dari 5) · Dibuat: 30 N
 
 ## 0. Ringkasan
 
-Tab **Resume** merangkum semua tahap, memeriksa prasyarat, dan menyediakan tombol **Selesaikan Migrasi** (otorisasi Owner) yang **memposting seluruh draft secara atomik**: stok awal, saldo awal Kas Besar, dan piutang debitur, lalu menghitung ulang PR otomatis. Integrasi piutang termasuk pembuatan master debitur baru yang masih berupa draft selama migrasi. Setelah selesai, semua tahap terkunci (hanya-baca) dan tersedia satu tombol **Hapus Migrasi** (otorisasi Owner) yang menutup akses grup menu secara permanen.
+Tab **Resume** merangkum semua tahap, memeriksa prasyarat, dan menyediakan tombol **Selesaikan Migrasi** (otorisasi Owner) yang **memposting seluruh draft secara atomik**: stok awal, saldo awal Kas Besar, saldo Kasir yang diisi per register, dan piutang debitur, lalu menghitung ulang PR otomatis. Saldo Kasir masuk ke akun Kas Kecil register masing-masing dan menjadi saldo pembukaan shift pertamanya bila belum ada riwayat shift. Integrasi piutang termasuk pembuatan master debitur baru yang masih berupa draft selama migrasi. Setelah selesai, semua tahap terkunci (hanya-baca) dan tersedia satu tombol **Hapus Migrasi** (otorisasi Owner) yang menutup akses grup menu secara permanen.
 
 ## 1. Cakupan
 
@@ -23,13 +23,13 @@ Tab **Resume** merangkum semua tahap, memeriksa prasyarat, dan menyediakan tombo
 ## 3. Keputusan
 
 ### 3.1 Prasyarat (`blockers`, kode dan pesan Indonesia)
-`stage_cash_unconfirmed`, `stage_stock_unconfirmed`, `stage_receivables_unconfirmed`, `owner_not_set` (akun Owner belum diatur di Pengaturan), `main_cash_missing` (bukan tepat satu Kas Besar aktif), `store_location_missing` (lantai toko aktif tidak ada). `can_complete = blockers kosong`. **Peringatan** (tidak menghalangi): sudah ada penjualan, shift, penerimaan barang, atau PO di toko ini ("operasional sudah berjalan; stok awal hanya diterima untuk produk tanpa pergerakan").
+`stage_cash_unconfirmed`, `stage_stock_unconfirmed`, `stage_receivables_unconfirmed`, `owner_not_set` (akun Owner belum diatur di Pengaturan), `main_cash_missing` (bukan tepat satu Kas Besar aktif), `store_location_missing` (lantai toko aktif tidak ada). Untuk tiap saldo Kasir yang diisi, `register_cash_account_missing` mengharuskan satu akun Kas Kecil aktif per register dan `cash_register_shift_open` mengharuskan shift register tersebut sudah ditutup. `can_complete = blockers kosong`. **Peringatan** (tidak menghalangi): sudah ada penjualan, shift, penerimaan barang, atau PO di toko ini ("operasional sudah berjalan; stok awal hanya diterima untuk produk tanpa pergerakan").
 
 ### 3.2 `POST /api/migration/complete` (izin `migration.manage`)
 Body: kredensial Owner (`approver_username` wajib; `approver_user_id?`, `approver_password?`, `approver_key?`).
 1. Otorisasi Owner (3.3 gambaran) **di luar transaksi**; izin yang dicek pada Owner: `migration.authorize`.
 2. `DB::transaction`: kunci baris `data_migrations` (`lockForUpdate`) dan pastikan masih `in_progress` (kalau tidak: 409 `status`, mencegah klik ganda); hitung ulang `blockers` (422 `migration` bila tidak kosong).
-3. `MigrationStockService::postStock` (Handoff #3), `FinancialService::postOpeningCash` (Handoff #2), dan `MigrationReceivableService::postReceivables` (Handoff #4) dengan `cutover_date` = tanggal WIB saat ini.
+3. `MigrationStockService::postStock` (Handoff #3), `FinancialService::postOpeningCash` dan `postOpeningRegisterCash` (Handoff #2), dan `MigrationReceivableService::postReceivables` (Handoff #4) dengan `cutover_date` = tanggal WIB saat ini.
 4. Set `status = completed`, `completed_by/at`, `cutover_date`, dan **`summary` JSON** (nomor dokumen `OPEN-…`, jumlah baris dan produk, nilai persediaan, saldo kas, id entri ledger).
 5. **Setelah status `completed`** (penjaga PR tidak lagi aktif), panggil `PurchaseRequisitionService::synchronizeAutomatic($actor, $storeId, null)` untuk **penyegaran penuh** PR otomatis.
 6. Audit `migration.complete` dengan `approved_by` dan `selfApproval` bila pelaksana = Owner.
@@ -51,7 +51,7 @@ Semua endpoint tulis migrasi mengembalikan 409 kunci `status`. `GET` tahap tetap
 ```json
 { "data": {
   "status": "in_progress",
-  "cash":  { "state": "confirmed", "amount": "5000000.00" },
+  "cash":  { "state": "confirmed", "amount": "5000000.00", "registers": [] },
   "stock": { "state": "confirmed", "lines": 412, "products": 398, "inventory_value": "18250000.00", "active_products_without_stock": 12 },
   "blockers": [], "warnings": [],
   "can_complete": true,
@@ -63,7 +63,7 @@ Semua endpoint tulis migrasi mengembalikan 409 kunci `status`. `GET` tahap tetap
 
 ## 5. Bagian B — Frontend (`/migration/summary`)
 
-- Resume: ringkasan Saldo Awal Kas Besar, Stok Awal, dan Piutang Debitur dengan status, angka, dan tautan **Buka tahap**; daftar prasyarat dan tautan ke tempat memperbaiki (mis. Pengaturan untuk akun Owner); peringatan bila ada.
+- Resume: ringkasan Saldo Awal Kas Besar dan saldo Kasir terisi, Stok Awal, dan Piutang Debitur dengan status, angka, dan tautan **Buka tahap**; daftar prasyarat dan tautan ke tempat memperbaiki (mis. Pengaturan untuk akun Owner); peringatan bila ada.
 - Tombol **Selesaikan Migrasi** nonaktif selama `blockers` tidak kosong. Klik membuka dialog: angka akhir (kas, jumlah produk, nilai persediaan) + komponen otorisasi Owner bersama (Handoff #1, 4.3.1) + **Batal** / **Selesaikan Migrasi**. Galat otorisasi tampil di dialog tanpa menutupnya (kunci `approver_password` / `approver_key`).
 - Setelah sukses: segarkan `['migration','status']`; Resume menampilkan `snapshot` (nomor dokumen `OPEN-…`, nilai) dan semua tab menjadi hanya-baca dengan pita **Migrasi selesai**.
 - Status `completed`: tombol **Hapus Migrasi** (gaya bahaya) membuka dialog otorisasi Owner yang sama. Setelah sukses: segarkan status (grup menu hilang) lalu arahkan ke beranda (`HomeRedirect`). Untuk `not_started`, tombol **Hapus Migrasi** pada kartu **Mulai Migrasi** (ASUMSI-2).

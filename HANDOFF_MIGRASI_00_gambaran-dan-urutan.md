@@ -13,7 +13,7 @@ Seri ini membangun **grup menu "Migrasi Data"** di posisi paling atas sidebar, s
 | # | Berkas | Isi | Bergantung pada |
 |---|---|---|---|
 | 1 | `HANDOFF_MIGRASI_01_fondasi-dan-kerangka.md` | Status migrasi, izin, penangguhan PR otomatis, grup menu, kerangka tab-progress, rute per tahap | — |
-| 2 | `HANDOFF_MIGRASI_02_saldo-awal-kas-besar.md` | Tab 1: saldo awal Kas Besar (draft, konfirmasi, aturan ledger dan laporan) | #1 |
+| 2 | `HANDOFF_MIGRASI_02_saldo-awal-kas-besar.md` | Tab 1: saldo awal Kas Besar dan saldo Kasir opsional per register (draft, konfirmasi, ledger, shift pertama, dan laporan) | #1 |
 | 3 | `HANDOFF_MIGRASI_03_stok-awal.md` | Tab 2: stok awal (draft per baris, impor CSV, validasi, nilai persediaan) | #1 |
 | 4 | `HANDOFF_MIGRASI_04_piutang-debitur-awal.md` | Tab 3 (opsional): **gerbang keputusan**, jangan dikodekan sebelum pengguna memutuskan | #1 |
 | 5 | `HANDOFF_MIGRASI_05_resume-selesai-hapus.md` | Tab terakhir: resume, Selesaikan Migrasi, penguncian, Hapus Migrasi | #1 sampai #3 |

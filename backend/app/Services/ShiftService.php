@@ -27,6 +27,7 @@ class ShiftService
     public function __construct(
         private AuditLogger $audit,
         private CashDepositService $deposits,
+        private RegisterService $registers,
     ) {}
 
     /** @return array<string, mixed> */
@@ -71,10 +72,7 @@ class ShiftService
                     throw ValidationException::withMessages(['shift' => ['Setoran shift sebelumnya belum diserahkan. Serahkan setoran terlebih dahulu.']]);
                 }
 
-                $previous = DB::table('cash_shifts')
-                    ->where('store_id', $storeId)->where('register_id', $register->id)->whereIn('status', ['closed', 'reviewed'])
-                    ->orderByDesc('id')->first(['float_kept']);
-                $previousFloat = Decimal::money((string) ($previous?->float_kept ?? '0.00'));
+                $previousFloat = Decimal::money($this->registers->openingBalance($storeId, (int) $register->id));
                 $addition = Decimal::money($addedOpeningCash ?? '0');
                 $opening = Decimal::moneyString($previousFloat + $addition);
 

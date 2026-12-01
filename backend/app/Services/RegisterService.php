@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Support\Decimal;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -44,13 +45,8 @@ class RegisterService
             ->where('r.is_active', true)
             ->orderBy('r.id')
             ->get(['r.id', 'r.name'])
-            ->map(function ($row) {
+            ->map(function ($row) use ($storeId) {
                 $shift = $this->activeShift((int) $row->id);
-                $openingBalance = DB::table('cash_shifts')
-                    ->where('register_id', $row->id)
-                    ->whereIn('status', ['closed', 'reviewed'])
-                    ->orderByDesc('id')
-                    ->value('float_kept');
                 $pendingDeposit = DB::table('cash_deposits as d')
                     ->join('cash_shifts as s', 's.id', '=', 'd.shift_id')
                     ->where('s.register_id', $row->id)
@@ -63,11 +59,43 @@ class RegisterService
                 return [
                     'id' => (int) $row->id,
                     'name' => $row->name,
-                    'opening_balance' => $openingBalance ?? '0.00',
+                    'opening_balance' => $this->openingBalance($storeId, (int) $row->id),
                     'is_available' => $reason === null,
                     'unavailable_reason' => $reason,
                 ];
             })->all();
+    }
+
+    public function openingBalance(int $storeId, int $registerId): string
+    {
+        $previousShift = DB::table('cash_shifts')
+            ->where('store_id', $storeId)
+            ->where('register_id', $registerId)
+            ->whereIn('status', ['closed', 'reviewed'])
+            ->orderByDesc('id')
+            ->first(['float_kept', 'closed_at']);
+
+        $migratedOpening = DB::table('fund_ledger_entries as ledger')
+            ->join('fund_accounts as fund', 'fund.id', '=', 'ledger.fund_account_id')
+            ->where('fund.store_id', $storeId)
+            ->where('fund.register_id', $registerId)
+            ->where('fund.type', 'petty_cash')
+            ->where('ledger.entry_type', 'opening_balance')
+            ->where('ledger.ref_type', 'data_migration')
+            ->orderByDesc('ledger.occurred_at')
+            ->first(['ledger.amount', 'ledger.occurred_at']);
+
+        if ($previousShift !== null && (
+            $migratedOpening === null
+            || strcmp((string) $previousShift->closed_at, (string) $migratedOpening->occurred_at) >= 0
+        )) {
+            return Decimal::moneyString(Decimal::money((string) $previousShift->float_kept));
+        }
+        if ($migratedOpening !== null) {
+            return Decimal::moneyString(Decimal::money((string) $migratedOpening->amount));
+        }
+
+        return '0.00';
     }
 
     /** @return array<string, mixed>|null */

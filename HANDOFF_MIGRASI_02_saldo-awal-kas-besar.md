@@ -4,13 +4,13 @@ Proyek: POS Retail SMK · Seri: Migrasi Data (Handoff #2 dari 5) · Dibuat: 30 N
 
 ## 0. Ringkasan
 
-Tab pertama: admin mengisi **saldo awal Kas Besar** toko (uang yang sudah ada di kas besar saat pindah sistem). Nilainya disimpan sebagai **draft**, dikonfirmasi lewat **Tandai tahap selesai**, dan baru diposting ke ledger saat **Selesaikan Migrasi** (Handoff #5). Handoff ini juga menetapkan **cara entri ledger saldo awal ditulis** dan memastikan laporan keuangan tidak membacanya sebagai pemasukan.
+Tab pertama: admin mengisi **saldo awal Kas Besar** toko dan, bila perlu, saldo uang di tiap mesin kasir. Nilai Kas Besar wajib diisi; saldo tiap kasir opsional dan dapat dikosongkan. Draft dikonfirmasi lewat **Tandai tahap selesai**, lalu baru diposting ke ledger saat **Selesaikan Migrasi** (Handoff #5). Saldo kasir masuk ke akun Kas Kecil register masing-masing dan menjadi saldo pembukaan shift pertama bila belum ada riwayat shift.
 
 ## 1. Cakupan
 
-**Termasuk:** kolom draft kas; endpoint simpan dan konfirmasi; pembantu posting `FinancialService::postOpeningCash` (dipakai #5, diuji di sini); aturan ledger; pengecualian di `FinancialService::report`; UI tab 1; test.
+**Termasuk:** kolom draft Kas Besar dan saldo opsional per register; endpoint simpan dan konfirmasi; pembantu posting `FinancialService::postOpeningCash` dan `postOpeningRegisterCash` (dipakai #5); aturan ledger; pengecualian di `FinancialService::report`; UI tab 1; test.
 
-**Tidak termasuk:** memposting ke ledger saat tombol simpan (hanya saat Selesaikan, Handoff #5); kas kecil per register (dibuka lewat Kasir Jaga); saldo rekening bank (tidak dilacak sistem).
+**Tidak termasuk:** memposting ke ledger saat tombol simpan (hanya saat Selesaikan, Handoff #5); saldo rekening bank (tidak dilacak sistem).
 
 ## 2. Pemeriksaan awal wajib
 
@@ -22,6 +22,7 @@ Tab pertama: admin mengisi **saldo awal Kas Besar** toko (uang yang sudah ada di
 ## 3. Keputusan
 
 - **Satu nilai** saldo awal Kas Besar per migrasi (`cash_amount` ≥ 0, maksimal 2 desimal, batas atas wajar). Nilai 0 sah **bila tahap dikonfirmasi**.
+- Saldo Kasir disimpan per mesin/register (`cash_register_amounts`). Nominal kosong berarti saldo register itu tidak dimigrasikan; tiap nilai yang diisi (termasuk 0) dicatat pada akun Kas Kecil aktif milik register tersebut sebagai saldo pembukaan. Jika belum ada shift setelah cutover, saldo migrasi menjadi saldo pembukaan shift berikutnya; shift setelahnya tetap memakai `float_kept` terakhir.
 - **Jenis entri ledger**: `entry_type = 'opening_balance'`, `ref_type = 'data_migration'`, `ref_id = id migrasi`, `amount` positif, `created_by` = pelaksana, `note` = catatan pengguna.
 - **`occurred_at` = 1 detik sebelum awal hari cutover (00:00:00 WIB)**, dikonversi ke UTC. Alasan: `ledgerBalance('<', start)` mengabaikan entri yang tepat di `start`; dengan 1 detik lebih awal, saldo awal masuk ke `opening_balance` setiap laporan yang periodenya dimulai pada atau setelah tanggal cutover, sehingga `opening + in − out = closing` tetap benar.
 - **`FinancialService::report` mengecualikan `entry_type = 'opening_balance'` dari `cash_in` dan `cash_out`** (tetap ikut `opening_balance`/`closing_balance`). Ini sabuk pengaman bila laporan mencakup hari sebelum cutover.
@@ -29,26 +30,27 @@ Tab pertama: admin mengisi **saldo awal Kas Besar** toko (uang yang sudah ada di
 
 ## 4. Bagian A — Backend
 
-- Migration baru: tambah ke `data_migrations` kolom `cash_amount` DECIMAL(18,2) null, `cash_note` VARCHAR(255) null, `cash_confirmed_at` DATETIME(3) null.
-- `MigrationCashService`: `save(User, storeId, amount, note)`, `confirm(User, storeId)`; keduanya `assertInProgress`; audit `migration.stage_confirm` (`stage: cash`). `confirm` menolak bila `cash_amount` masih null (isi 0 secara eksplisit).
+- Migration baru: tambah ke `data_migrations` kolom `cash_amount` DECIMAL(18,2) null, `cash_note` VARCHAR(255) null, `cash_confirmed_at` DATETIME(3) null, dan JSON `cash_register_amounts` untuk nominal per register.
+- `MigrationCashService`: `save(User, storeId, amount, note, cash_registers)`, `confirm(User, storeId)`; keduanya `assertInProgress`; audit `migration.stage_confirm` (`stage: cash`). `confirm` menolak bila `cash_amount` masih null (isi 0 secara eksplisit).
 - `FinancialService::postOpeningCash(User $actor, int $storeId, string $amount, string $cutoverDate, int $migrationId, ?string $note): ?int` — menulis satu entri bila `amount > 0` dan mengembalikan id entri (atau `null` bila 0). **Wajib dipanggil di dalam transaksi pemanggil.** Menolak bila entri `opening_balance` untuk toko ini sudah ada (cegah posting ganda).
-- Endpoint: `PUT /api/migration/cash` `{ "amount": "5000000.00", "note": null }`, `POST /api/migration/cash/confirm`. Respons: status tahap kas (`amount`, `note`, `state`, `confirmed_at`). Isi `stages[].state` di `GET /status`: `empty` (belum ada nilai), `draft` (ada nilai, belum dikonfirmasi), `confirmed`.
+- `FinancialService::postOpeningRegisterCash(...)` — menulis saldo positif ke akun Kas Kecil milik register yang dipilih, memakai tanggal cutover dan mencegah entri saldo awal ganda pada akun itu.
+- Endpoint: `PUT /api/migration/cash` menerima `amount`, `note`, dan `cash_registers: [{ register_id, amount }]`; amount register nullable/kosong. `POST /api/migration/cash/confirm`. Respons tahap kas menyertakan daftar register dan nominalnya.
 - 422 kunci: `amount`. 409 kunci: `status`.
 
 ## 5. Bagian B — Frontend (`/migration/cash`)
 
-- Satu form: **Saldo Kas Besar** (input uang, format Rupiah memakai util yang ada), **Catatan** opsional, tombol **Simpan** dan **Tandai tahap selesai**. Tanpa paragraf penjelasan.
+- Satu form: **Saldo Kas Besar** (wajib), input **Saldo Kasir** opsional per mesin kasir, **Catatan** opsional, tombol **Simpan** dan **Tandai tahap selesai**. Nilai kosong berarti tidak memigrasikan kasir tersebut.
 - Setelah dikonfirmasi: tampil nilai dan tombol **Ubah** (mengembalikan ke draft). Pada status `completed`: hanya-baca.
 - Indikator status tab 1 di `MigrationLayout` diperbarui dari `stages[].state`.
 - Tipe/klien: `migrationApi.saveCash/confirmCash`. Hindari float: pakai util uang yang sudah ada (`moneyToCents`, `centsToMoney`).
 
 ## 6. Test
 
-Backend (`MigrationCashTest`): simpan, ubah, konfirmasi, konfirmasi nilai 0; konfirmasi tanpa nilai ditolak; ubah setelah konfirmasi mengembalikan ke draft; tidak bisa saat bukan `in_progress`; `postOpeningCash` menulis satu entri dengan `occurred_at` yang benar dan menolak posting kedua; **laporan keuangan**: `opening_balance` periode yang dimulai di hari cutover memuat saldo awal, `cash_in` tidak memuatnya, dan `closing_balance = opening + in − out`; pembayaran PO yang sebelumnya ditolak karena saldo 0 kini lolos setelah saldo awal diposting.
+Backend (`MigrationCashTest`, `MigrationCompleteTest`, `ShiftTest`): simpan/ubah nominal per register dan nilai kosong; validasi presisi serta cakupan toko; konfirmasi dan pembukaan kembali draft; posting Kas Besar dan Kas Kecil saat finalisasi; saldo kasir tercermin pada register tersedia dan saldo pembukaan shift pertama; **laporan keuangan**: saldo awal Kas Besar tidak dihitung sebagai pemasukan.
 Frontend: test pemformatan/validasi nilai uang dan pembantu status tahap.
 
 ## 7. Definisi selesai
 
-- Admin dapat mengisi, mengubah, dan mengonfirmasi saldo awal Kas Besar di `/migration/cash`.
+- Admin dapat mengisi, mengubah, dan mengonfirmasi saldo awal Kas Besar serta saldo opsional per register di `/migration/cash`.
 - `postOpeningCash` teruji dan siap dipakai Handoff #5; laporan keuangan tidak menghitung saldo awal sebagai pemasukan.
 - Test dijalankan atau ditandai 🟡; progres dicatat.

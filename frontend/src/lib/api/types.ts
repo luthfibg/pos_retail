@@ -11,12 +11,26 @@ export interface MigrationStage {
   state: MigrationStageState;
   amount?: Decimal | null;
   note?: string | null;
+  cash_registers?: MigrationCashRegister[];
   confirmed_at?: string | null;
+}
+
+export interface MigrationCashRegister {
+  register_id: number;
+  name: string;
+  is_active: boolean;
+  amount: Decimal | null;
+}
+
+export interface MigrationCashRegisterInput {
+  register_id: number;
+  amount: Decimal | null;
 }
 
 export interface MigrationCashInput {
   amount: Decimal;
   note: string | null;
+  cash_registers: MigrationCashRegisterInput[];
 }
 
 export interface MigrationStockProduct {
@@ -138,7 +152,62 @@ export interface MigrationStatus {
   completed_at: string | null;
   stages: MigrationStage[];
   can_complete: boolean;
-  blockers: string[];
+  blockers: MigrationBlocker[];
+}
+
+export interface MigrationBlocker {
+  code: string;
+  message: string;
+}
+
+export interface MigrationSummary {
+  status: MigrationStatusCode;
+  cash: {
+    state: MigrationStageState;
+    amount: Decimal | null;
+    registers: MigrationCashRegister[];
+  };
+  stock: {
+    state: MigrationStageState;
+    lines: number;
+    products: number;
+    inventory_value: Decimal;
+    active_products_without_stock: number;
+  };
+  receivables: {
+    state: MigrationStageState;
+    lines: number;
+    customers: number;
+    total: Decimal;
+  };
+  blockers: MigrationBlocker[];
+  warnings: MigrationBlocker[];
+  can_complete: boolean;
+  snapshot: {
+    cutover_date: string;
+    cash: {
+      amount: Decimal;
+      ledger_entry_id: number | null;
+      registers?: Array<{
+        register_id: number;
+        name: string;
+        amount: Decimal;
+        ledger_entry_id: number | null;
+      }>;
+    };
+    stock: {
+      documents: number;
+      document_numbers: string[];
+      line_count: number;
+      product_count: number;
+      inventory_value: Decimal;
+    };
+    receivables: {
+      line_count: number;
+      customer_count: number;
+      total: Decimal;
+    };
+  } | null;
 }
 
 export interface Paginated<T> {

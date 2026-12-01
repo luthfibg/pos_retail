@@ -166,6 +166,82 @@ class FinancialService
         ]);
     }
 
+    public function postOpeningRegisterCash(
+        User $actor,
+        int $storeId,
+        int $registerId,
+        string $amount,
+        string $cutoverDate,
+        int $migrationId,
+    ): ?int {
+        if (DB::transactionLevel() === 0) {
+            throw new LogicException('Opening register cash must be posted inside the caller transaction.');
+        }
+
+        $amountCents = Decimal::money($amount);
+        $maxAmountCents = Decimal::money('999999999999');
+        if ($amountCents < 0 || $amountCents > $maxAmountCents) {
+            throw ValidationException::withMessages([
+                'cash_registers' => ['Nominal saldo kasir harus antara Rp0 dan Rp999.999.999.999,00.'],
+            ]);
+        }
+
+        $migration = DB::table('data_migrations')
+            ->where('id', $migrationId)
+            ->where('store_id', $storeId)
+            ->lockForUpdate()
+            ->first();
+        if ($migration === null) {
+            throw ValidationException::withMessages([
+                'status' => ['Catatan migrasi toko tidak ditemukan.'],
+            ])->status(409);
+        }
+
+        $funds = DB::table('fund_accounts')
+            ->where('store_id', $storeId)
+            ->where('register_id', $registerId)
+            ->where('type', 'petty_cash')
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id']);
+        if ($funds->count() !== 1) {
+            throw ValidationException::withMessages([
+                'cash_registers' => ['Mesin kasir harus memiliki tepat satu akun Kas Kecil aktif.'],
+            ])->status(409);
+        }
+
+        $fundAccountId = (int) $funds->first()->id;
+        $alreadyPosted = DB::table('fund_ledger_entries')
+            ->where('fund_account_id', $fundAccountId)
+            ->where('entry_type', 'opening_balance')
+            ->exists();
+        if ($alreadyPosted) {
+            throw ValidationException::withMessages([
+                'cash_registers' => ['Saldo awal untuk mesin kasir ini sudah pernah diposting.'],
+            ])->status(409);
+        }
+
+        $cutover = Carbon::createFromFormat('!Y-m-d', $cutoverDate, 'Asia/Jakarta');
+        if ($cutover === false || $cutover->format('Y-m-d') !== $cutoverDate) {
+            throw ValidationException::withMessages([
+                'cutover_date' => ['Tanggal cutover tidak valid.'],
+            ]);
+        }
+        $occurredAt = $cutover->startOfDay()->subSecond()->utc()->format('Y-m-d H:i:s.v');
+
+        return (int) DB::table('fund_ledger_entries')->insertGetId([
+            'fund_account_id' => $fundAccountId,
+            'entry_type' => 'opening_balance',
+            'amount' => Decimal::moneyString($amountCents),
+            'ref_type' => 'data_migration',
+            'ref_id' => $migrationId,
+            'occurred_at' => $occurredAt,
+            'created_by' => (int) $actor->getKey(),
+            'note' => null,
+        ]);
+    }
+
     /** @return LengthAwarePaginator<array<string, mixed>> */
     public function purchaseOrders(int $storeId, int $perPage): LengthAwarePaginator
     {

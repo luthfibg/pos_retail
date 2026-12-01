@@ -96,6 +96,7 @@ class MigrationController extends Controller
             $this->stores->requireIdFor($user),
             $data['amount'],
             $data['note'] ?? null,
+            $data['cash_registers'] ?? [],
         )]);
     }
 

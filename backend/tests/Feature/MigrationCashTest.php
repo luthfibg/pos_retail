@@ -62,6 +62,66 @@ class MigrationCashTest extends SeededTestCase
             ->assertJsonValidationErrors(['amount']);
     }
 
+    public function test_cash_stage_saves_optional_balances_for_each_register(): void
+    {
+        $this->signIn('Admin');
+        $this->startMigration();
+        $registerId = (int) DB::table('registers')->where('store_id', $this->storeId())->value('id');
+
+        $this->putJson('/api/migration/cash', [
+            'amount' => '0.00',
+            'note' => null,
+            'cash_registers' => [
+                ['register_id' => $registerId, 'amount' => '450.50'],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.cash_registers.0.register_id', $registerId)
+            ->assertJsonPath('data.cash_registers.0.amount', '450.50');
+
+        $this->putJson('/api/migration/cash', [
+            'amount' => '0.00',
+            'note' => null,
+            'cash_registers' => [
+                ['register_id' => $registerId, 'amount' => null],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.cash_registers.0.amount', null);
+
+        $this->putJson('/api/migration/cash', [
+            'amount' => '0.00',
+            'cash_registers' => [
+                ['register_id' => $registerId],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.cash_registers.0.amount', null);
+
+        $this->assertNull(DB::table('data_migrations')->where('store_id', $this->storeId())->value('cash_register_amounts'));
+    }
+
+    public function test_cash_register_amount_validates_precision_and_register_store_scope(): void
+    {
+        $this->signIn('Admin');
+        $this->startMigration();
+        $registerId = (int) DB::table('registers')->where('store_id', $this->storeId())->value('id');
+
+        $this->putJson('/api/migration/cash', [
+            'amount' => '0',
+            'cash_registers' => [
+                ['register_id' => $registerId, 'amount' => '1.001'],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['cash_registers.0.amount']);
+
+        $this->putJson('/api/migration/cash', [
+            'amount' => '0',
+            'cash_registers' => [
+                ['register_id' => 999999, 'amount' => '1.00'],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['cash_registers']);
+    }
+
     public function test_cash_stage_is_writable_only_while_migration_is_in_progress(): void
     {
         $this->signIn('Admin');

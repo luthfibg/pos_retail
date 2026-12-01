@@ -35,6 +35,7 @@ class MigrationService
         $receivableLineCount = $migration === null
             ? 0
             : (int) DB::table('data_migration_receivable_lines')->where('migration_id', $migration->id)->count();
+        $cashRegisters = $storeId === null ? [] : $this->cashRegisters($storeId, $migration);
         $status = $migration->status ?? 'not_started';
         $accessible = $storeId !== null
             && $status !== 'removed'
@@ -48,7 +49,7 @@ class MigrationService
             'accessible' => $accessible,
             'started_at' => $accessible ? $migration?->started_at : null,
             'completed_at' => $accessible ? $migration?->completed_at : null,
-            'stages' => array_map(static function (array $stage) use ($migration, $stockLineCount, $receivableLineCount): array {
+            'stages' => array_map(static function (array $stage) use ($migration, $stockLineCount, $receivableLineCount, $cashRegisters): array {
                 if ($stage['key'] !== 'cash') {
                     if ($stage['key'] === 'stock') {
                         return $stage + [
@@ -76,12 +77,48 @@ class MigrationService
                         : ($migration->cash_confirmed_at === null ? 'draft' : 'confirmed'),
                     'amount' => $amount === null ? null : Decimal::moneyString(Decimal::money((string) $amount)),
                     'note' => $migration?->cash_note,
+                    'cash_registers' => $cashRegisters,
                     'confirmed_at' => $migration?->cash_confirmed_at,
                 ];
             }, self::STAGES),
             'can_complete' => $status === 'in_progress' && $blockers === [],
             'blockers' => $blockers,
         ];
+    }
+
+    /**
+     * @return list<array{register_id: int, name: string, is_active: bool, amount: ?string}>
+     */
+    private function cashRegisters(int $storeId, ?object $migration): array
+    {
+        $amounts = $migration?->cash_register_amounts === null
+            ? []
+            : json_decode((string) $migration->cash_register_amounts, true, 512, JSON_THROW_ON_ERROR);
+        $savedRegisterIds = array_map('intval', array_keys($amounts));
+        $query = DB::table('registers')
+            ->where('store_id', $storeId)
+            ->orderBy('id');
+        if ($savedRegisterIds === []) {
+            $query->where('is_active', true);
+        } else {
+            $query->where(function ($builder) use ($savedRegisterIds): void {
+                $builder->where('is_active', true)->orWhereIn('id', $savedRegisterIds);
+            });
+        }
+
+        return $query->get(['id', 'name', 'is_active'])
+            ->map(static function ($register) use ($amounts): array {
+                $savedAmount = $amounts[(string) $register->id] ?? $amounts[(int) $register->id] ?? null;
+
+                return [
+                    'register_id' => (int) $register->id,
+                    'name' => (string) $register->name,
+                    'is_active' => (bool) $register->is_active,
+                    'amount' => $savedAmount === null
+                        ? null
+                        : Decimal::moneyString(Decimal::money((string) $savedAmount)),
+                ];
+            })->all();
     }
 
     /**
@@ -100,6 +137,40 @@ class MigrationService
         }
         if ($migration === null || $migration->receivables_confirmed_at === null) {
             $blockers[] = ['code' => 'stage_receivables_unconfirmed', 'message' => 'Konfirmasi tahap Piutang Debitur.'];
+        }
+        $registerAmounts = $migration?->cash_register_amounts === null
+            ? []
+            : json_decode((string) $migration->cash_register_amounts, true, 512, JSON_THROW_ON_ERROR);
+        $registerIdsWithAmounts = array_map('intval', array_keys($registerAmounts));
+        if ($registerIdsWithAmounts !== []) {
+            $activePettyCashAccounts = DB::table('fund_accounts')
+                ->where('store_id', $storeId)
+                ->where('type', 'petty_cash')
+                ->where('is_active', true)
+                ->whereIn('register_id', $registerIdsWithAmounts)
+                ->get(['register_id']);
+            if (
+                $activePettyCashAccounts->count() !== \count($registerIdsWithAmounts)
+                || $activePettyCashAccounts->pluck('register_id')->unique()->count() !== \count($registerIdsWithAmounts)
+            ) {
+                $blockers[] = [
+                    'code' => 'register_cash_account_missing',
+                    'message' => 'Pastikan setiap mesin kasir yang memiliki saldo awal mempunyai satu akun Kas Kecil aktif.',
+                ];
+            }
+        }
+
+        if ($registerIdsWithAmounts !== []) {
+            if (DB::table('cash_shifts')
+                ->where('store_id', $storeId)
+                ->whereIn('register_id', $registerIdsWithAmounts)
+                ->whereIn('status', ['open', 'counting'])
+                ->exists()) {
+                $blockers[] = [
+                    'code' => 'cash_register_shift_open',
+                    'message' => 'Tutup shift berjalan pada mesin kasir yang saldo awalnya akan dimigrasikan.',
+                ];
+            }
         }
         if ($this->ownerSettings->get($storeId)['owner'] === null) {
             $blockers[] = ['code' => 'owner_not_set', 'message' => 'Atur akun Owner di Pengaturan toko.'];
