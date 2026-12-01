@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Field, inputCls } from '@/components/ui/Field';
 import { LocalDecimalInput } from '@/components/ui/LocalDecimalInput';
+import { PhoneInput } from '@/components/ui/PhoneInput';
+import { KtpInput } from '@/components/ui/KtpInput';
 import { migrationApi } from '@/lib/api/endpoints';
 import type {
   CustomerInput,
@@ -28,7 +30,6 @@ export function MigrationReceivablesStage() {
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [selectedCustomer, setSelectedCustomer] = useState<MigrationReceivableCustomer | null>(null);
-  const [entryMode, setEntryMode] = useState<'new' | 'existing'>('new');
   const [profileValues, setProfileValues] = useState<CustomerFormValues>(emptyCustomer);
   const [profileErrors, setProfileErrors] = useState<Partial<Record<keyof CustomerInput, string>>>({});
   const [amount, setAmount] = useState('');
@@ -63,7 +64,6 @@ export function MigrationReceivablesStage() {
     queryFn: () => migrationApi.receivableCustomers({ q: debouncedCustomerSearch, per_page: 8 }),
     enabled: !locked && selectedCustomer === null && debouncedCustomerSearch.length > 0,
   });
-
   const refresh = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['migration', 'status'] }),
@@ -76,7 +76,6 @@ export function MigrationReceivablesStage() {
     onSuccess: async () => {
       setSelectedCustomer(null);
       setCustomerSearch('');
-      setEntryMode('new');
       setProfileValues(emptyCustomer());
       setProfileErrors({});
       setAmount('');
@@ -144,8 +143,7 @@ export function MigrationReceivablesStage() {
   function submitLine(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount)) return;
-    if (entryMode === 'existing') {
-      if (!selectedCustomer) return;
+    if (selectedCustomer) {
       createLine.mutate([{ customer_id: selectedCustomer.id, amount }]);
       return;
     }
@@ -229,60 +227,51 @@ export function MigrationReceivablesStage() {
 
       {!locked && editingId === null && editingProfileId === null && (
         <div className="space-y-4 rounded-md border border-slate-200 p-3">
-          <h3 className="font-medium">Tambah saldo debitur</h3>
-          <div className="flex gap-2">
-            <button type="button" onClick={() => { setEntryMode('new'); setSelectedCustomer(null); }} className={`rounded-md border px-3 py-2 text-sm ${entryMode === 'new' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300'}`}>Debitur baru</button>
-            <button type="button" onClick={() => { setEntryMode('existing'); setProfileErrors({}); }} className={`rounded-md border px-3 py-2 text-sm ${entryMode === 'existing' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300'}`}>Debitur terdaftar</button>
-          </div>
-          <form onSubmit={submitLine} className="space-y-3">
-            {entryMode === 'new' ? (
-              <>
-                <h4 className="text-sm font-medium">Profil debitur</h4>
-                <CustomerProfileFields values={profileValues} errors={profileErrors} disabled={busy} onChange={(values) => setProfileValues(values)} />
-              </>
+          <Field label="Pilih debitur terdaftar (opsional)">
+            {selectedCustomer ? (
+              <div className="flex min-h-11 items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 text-sm">
+                <span>{selectedCustomer.customer_no} · {selectedCustomer.name}</span>
+                <button type="button" onClick={() => setSelectedCustomer(null)} className="text-xs underline">Ganti</button>
+              </div>
             ) : (
-              <Field label="Debitur terdaftar">
-                {selectedCustomer ? (
-                  <div className="flex min-h-11 items-center justify-between gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 text-sm">
-                    <span>{selectedCustomer.customer_no} · {selectedCustomer.name}</span>
-                    <button type="button" onClick={() => setSelectedCustomer(null)} className="text-xs underline">Ganti</button>
-                  </div>
-                ) : (
-                  <>
-                    <input
-                      className={inputCls}
-                      value={customerSearch}
-                      disabled={busy}
-                      placeholder="Cari nama atau nomor debitur aktif"
-                      onChange={(event) => setCustomerSearch(event.target.value)}
-                    />
-                    {debouncedCustomerSearch && (
-                      <ul className="mt-1 max-h-48 divide-y divide-slate-100 overflow-auto rounded-md border border-slate-200 bg-white">
-                        {customerQuery.isFetching && customers.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">Mencari…</li>}
-                        {!customerQuery.isFetching && customers.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">Debitur aktif tidak ditemukan.</li>}
-                        {customers.map((customer) => (
-                          <li key={customer.id}>
-                            <button
-                              type="button"
-                              onClick={() => { setSelectedCustomer(customer); setCustomerSearch(''); }}
-                              className="w-full px-3 py-2 text-left text-sm hover:bg-slate-50"
-                            >
-                              {customer.customer_no} · {customer.name}{customer.department ? ` · ${customer.department}` : ''}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </>
+              <>
+                <input
+                  className={inputCls}
+                  value={customerSearch}
+                  disabled={busy}
+                  placeholder="Cari nama atau nomor debitur aktif"
+                  onChange={(event) => setCustomerSearch(event.target.value)}
+                />
+                {debouncedCustomerSearch && (
+                  <ul className="mt-1 max-h-48 divide-y divide-slate-100 overflow-auto rounded-md border border-slate-200 bg-white">
+                    {customerQuery.isFetching && customers.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">Mencari…</li>}
+                    {!customerQuery.isFetching && customers.length === 0 && <li className="px-3 py-2 text-sm text-slate-500">Debitur aktif tidak ditemukan.</li>}
+                    {customers.map((customer) => (
+                      <li key={customer.id}>
+                        <button
+                          type="button"
+                          onClick={() => { setSelectedCustomer(customer); setCustomerSearch(''); }}
+                          className="w-full px-3 py-2 text-left text-sm hover:bg-slate-50"
+                        >
+                          {customer.customer_no} · {customer.name}{customer.department ? ` · ${customer.department}` : ''}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 )}
-              </Field>
+              </>
+            )}
+          </Field>
+          <form onSubmit={submitLine} className="space-y-3">
+            {!selectedCustomer && (
+              <CustomerProfileFields values={profileValues} errors={profileErrors} disabled={busy} onChange={(values) => setProfileValues(values)} />
             )}
             <div className="flex flex-wrap items-end gap-3">
               <Field label="Saldo piutang">
                 <LocalDecimalInput className={inputCls} kind="price" required min="0.01" value={amount} disabled={busy} onChange={setAmount} />
               </Field>
-              <button type="submit" disabled={busy || (entryMode === 'existing' && !selectedCustomer) || !/^\d{1,12}(?:\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount)} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">
-                {createLine.isPending ? 'Menyimpan…' : entryMode === 'new' ? 'Simpan profil dan saldo' : 'Tambah saldo awal'}
+              <button type="submit" disabled={busy || !/^\d{1,12}(?:\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount)} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">
+                {createLine.isPending ? 'Menyimpan…' : selectedCustomer ? 'Tambah saldo awal' : 'Simpan profil dan saldo'}
               </button>
             </div>
           </form>
@@ -540,13 +529,19 @@ function CustomerProfileFields({
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {textFields.map(({ key, label }) => (
         <Field key={key} label={label} error={errors[key]}>
-          <input
-            type={key === 'employment_start_date' ? 'date' : 'text'}
-            className={inputCls}
-            value={values[key]}
-            disabled={disabled}
-            onChange={(event) => setText(key, event.target.value)}
-          />
+          {key === 'ktp_no' ? (
+            <KtpInput value={values.ktp_no} disabled={disabled} onChange={(value) => setText(key, value)} />
+          ) : key === 'phone' || key === 'hrd_phone' || key === 'supervisor_phone' ? (
+            <PhoneInput value={values[key]} disabled={disabled} onChange={(value) => setText(key, value)} />
+          ) : (
+            <input
+              type={key === 'employment_start_date' ? 'date' : 'text'}
+              className={inputCls}
+              value={values[key]}
+              disabled={disabled}
+              onChange={(event) => setText(key, event.target.value)}
+            />
+          )}
         </Field>
       ))}
       <Field label="Status karyawan" error={errors.employment_type}>

@@ -6,6 +6,7 @@ import type { Customer, CustomerInput } from '@/lib/api/types';
 import { Modal } from '@/components/ui/Modal';
 import { Field, inputCls } from '@/components/ui/Field';
 import { PhoneInput } from '@/components/ui/PhoneInput';
+import { KtpInput } from '@/components/ui/KtpInput';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import {
   buildCustomerCreate, buildCustomerUpdate, emptyCustomer, PAYMENT_STATUS, validateCustomer, valuesFromCustomer,
@@ -124,17 +125,16 @@ export function CustomerFormDialog({ customer, onClose, onPrint }: Props) {
                 <Field label={label} error={errorFor(key)}>
                   {key === 'address' || key === 'domicile' ? (
                     <textarea className={inputCls} rows={2} value={values[key]} onChange={(event) => set(key, event.target.value)} />
+                  ) : key === 'ktp_no' ? (
+                    <KtpInput value={values.ktp_no} autoFocus={!isEditing} onChange={(value) => set('ktp_no', value)} />
                   ) : type === 'tel' ? (
                     <PhoneInput value={values[key]} onChange={(value) => set(key, value)} />
                   ) : (
                     <input
                       className={inputCls}
                       type={type ?? 'text'}
-                      inputMode={key === 'ktp_no' ? 'numeric' : undefined}
-                      maxLength={key === 'ktp_no' ? 16 : undefined}
                       value={values[key]}
                       onChange={(event) => set(key, event.target.value)}
-                      autoFocus={key === 'ktp_no' && !isEditing}
                     />
                   )}
                 </Field>

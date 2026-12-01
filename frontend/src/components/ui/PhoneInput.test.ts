@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { phoneDigitPlaceholderSuffix } from './PhoneInput';
+import { ktpDigitPlaceholderSuffix } from './KtpInput';
 
 describe('phoneDigitPlaceholderSuffix', () => {
   it('shows twelve zeroes when no digits have been entered', () => {
     expect(phoneDigitPlaceholderSuffix('')).toBe('000000000000');
+  });
+
+  describe('ktpDigitPlaceholderSuffix', () => {
+    it('shows sixteen zeroes and keeps the remaining guide visible as digits are entered', () => {
+      expect(ktpDigitPlaceholderSuffix('')).toBe('0000000000000000');
+      expect(ktpDigitPlaceholderSuffix('1234 5678')).toBe('00000000');
+      expect(ktpDigitPlaceholderSuffix('1234567890123456')).toBe('');
+    });
   });
 
   it('reduces the guide by entered digits, ignoring phone formatting', () => {
