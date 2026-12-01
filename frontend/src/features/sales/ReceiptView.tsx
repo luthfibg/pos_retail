@@ -1,6 +1,7 @@
 import type { Sale } from '@/lib/api/types';
 import { formatDateTime, formatQty, formatRupiah } from '@/lib/format';
 import { moneyToCents } from '@/lib/money';
+import { formatDiscountPercent } from '@/features/inventory/productDiscount';
 import type { ThermalPaperSize } from './receiptPrintSettings';
 
 const nonZero = (v: string): boolean => (moneyToCents(v) ?? 0n) !== 0n;
@@ -35,27 +36,32 @@ export function ReceiptView({ sale, paperSize = '80' }: { sale: Sale; paperSize?
       )}
 
       <div className="mt-2 space-y-1 border-t border-dashed border-slate-400 pt-2">
-        {sale.items.map((i) => (
-          <div key={i.id}>
-            <div>{i.name}</div>
-            <div className="flex justify-between tabular-nums">
-              <span>{formatQty(i.qty)} {i.unit_name} × {formatRupiah(i.unit_price)}</span>
-              <span>{formatRupiah(i.line_total)}</span>
-            </div>
-            {nonZero(i.discount_amount) && (
-              <div className="flex justify-between tabular-nums text-slate-600">
-                <span>Diskon</span>
-                <span>-{formatRupiah(i.discount_amount)}</span>
+        {sale.items.map((i) => {
+          const discounted = nonZero(i.discount_amount);
+          return (
+            <div key={i.id}>
+              <div>{i.name}</div>
+              <div className="flex justify-between tabular-nums">
+                <span>{formatQty(i.qty)} {i.unit_name} × {formatRupiah(i.unit_price)}</span>
+                <span>{formatRupiah(discounted ? (i.gross ?? i.line_total) : i.line_total)}</span>
               </div>
-            )}
-          </div>
-        ))}
+              {discounted && (
+                <div className="flex justify-between gap-2 pl-2 tabular-nums">
+                  <span className="min-w-0">
+                    Diskon{i.discount_percent ? ` ${formatDiscountPercent(i.discount_percent)}` : ''}{i.discount_name ? ` ${i.discount_name}` : ''}
+                  </span>
+                  <span className="shrink-0">-{formatRupiah(i.discount_amount)}</span>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       <div className="mt-2 space-y-0.5 border-t border-dashed border-slate-400 pt-2 tabular-nums">
         <div className="flex justify-between"><span>Subtotal</span><span>{formatRupiah(sale.subtotal)}</span></div>
         {nonZero(sale.discount_total) && (
-          <div className="flex justify-between"><span>Diskon</span><span>-{formatRupiah(sale.discount_total)}</span></div>
+          <div className="flex justify-between"><span>Total diskon</span><span>-{formatRupiah(sale.discount_total)}</span></div>
         )}
         {nonZero(sale.tax_amount) && (
           <div className="flex justify-between"><span>PPN{sale.tax_rate ? ` ${formatQty(sale.tax_rate)}%` : ''}</span><span>{formatRupiah(sale.tax_amount)}</span></div>

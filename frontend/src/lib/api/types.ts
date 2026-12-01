@@ -1823,7 +1823,12 @@ export interface SaleLine {
   unit_name: string;
   qty: Decimal;
   unit_price: Decimal;
+  /** Harga kotor baris (qty × harga satuan, sebelum diskon); dihitung server. */
+  gross?: Decimal;
   discount_amount: Decimal;
+  discount_name?: string | null;
+  /** Persen diskon terhadap harga kotor baris, mis. "10.00"; null bila tidak ada diskon. */
+  discount_percent?: Decimal | null;
   line_total: Decimal;
 }
 
@@ -1895,6 +1900,7 @@ export interface SalePreviewLine {
   gross: Decimal;
   discount_amount: Decimal;
   discount_name: string | null;
+  discount_percent?: Decimal | null;
   line_total: Decimal;
   stock_available: Decimal;
   stock_sufficient: boolean;

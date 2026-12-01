@@ -1,6 +1,6 @@
-import type { CreditExceptionInput, Decimal, PaymentMode, Product, SaleInput } from '@/lib/api/types';
+import type { CreditExceptionInput, Decimal, PaymentMode, Product, SaleInput, SalePreviewLine } from '@/lib/api/types';
 import { normalizeDecimal } from '@/features/products/productForm';
-import { milliToQty, moneyToCents, qtyToMilli } from '@/lib/money';
+import { centsToMoney, milliToQty, moneyToCents, qtyToMilli } from '@/lib/money';
 
 /**
  * Logika murni keranjang kasir (tanpa React) agar mudah diuji.
@@ -8,7 +8,55 @@ import { milliToQty, moneyToCents, qtyToMilli } from '@/lib/money';
  * validasi input, penyusun payload, dan pemeta error 422.
  */
 
-export type CartProduct = Pick<Product, 'id' | 'sku' | 'name' | 'unit_name' | 'sell_price' | 'status' | 'stock_sellable'>;
+export type CartProduct = Pick<Product, 'id' | 'sku' | 'name' | 'unit_name' | 'sell_price' | 'status' | 'stock_sellable' | 'discount'>;
+
+/** Tampilan diskon satu baris keranjang. Angka resmi dari pratinjau server; sebelum itu perkiraan dari daftar produk. */
+export interface LineDiscountView {
+  /** Persen diskon, mis. "10.00". */
+  percent: Decimal;
+  name: string | null;
+  /** Harga asli per unit. */
+  unitPrice: Decimal;
+  /** Harga per unit setelah diskon (dibulatkan ke sen untuk tampilan); null bila tidak dapat dihitung. */
+  netUnitPrice: Decimal | null;
+  /** Harga asli total baris sebelum diskon; null sebelum server menghitung. */
+  gross: Decimal | null;
+  /** Jumlah hemat pada baris; null sebelum server menghitung. */
+  saved: Decimal | null;
+  /** true = perkiraan dari daftar produk, belum dihitung server. */
+  estimated: boolean;
+}
+
+type QuoteLineForDiscount = Pick<SalePreviewLine, 'qty' | 'unit_price' | 'gross' | 'discount_amount' | 'discount_name' | 'line_total'>
+  & { discount_percent?: Decimal | null };
+
+/**
+ * Diskon yang ditampilkan untuk satu baris. Pratinjau server menang: bila ada, hanya ia yang menentukan ada-tidaknya diskon.
+ * Tanpa pratinjau (mis. baru dipindai), dipakai diskon dari daftar produk sebagai perkiraan.
+ */
+export function lineDiscountView(quoteLine: QuoteLineForDiscount | undefined, product: Pick<CartProduct, 'sell_price' | 'discount'>): LineDiscountView | null {
+  if (quoteLine) {
+    const discount = moneyToCents(quoteLine.discount_amount) ?? 0n;
+    if (discount <= 0n) return null;
+    const gross = moneyToCents(quoteLine.gross);
+    const total = moneyToCents(quoteLine.line_total);
+    const qty = qtyToMilli(quoteLine.qty);
+    const percent = quoteLine.discount_percent
+      ?? (gross !== null && gross > 0n ? centsToMoney((discount * 20000n + gross) / (2n * gross)) : null);
+    if (percent === null) return null;
+    const net = total !== null && qty !== null && qty > 0n ? centsToMoney((total * 2000n + qty) / (2n * qty)) : null;
+    return {
+      percent, name: quoteLine.discount_name, unitPrice: quoteLine.unit_price, netUnitPrice: net,
+      gross: quoteLine.gross, saved: quoteLine.discount_amount, estimated: false,
+    };
+  }
+  const hint = product.discount;
+  if (!hint || product.sell_price === null || product.sell_price === undefined) return null;
+  return {
+    percent: hint.percent, name: hint.name, unitPrice: product.sell_price, netUnitPrice: hint.final_price,
+    gross: null, saved: null, estimated: true,
+  };
+}
 
 export interface CartLine {
   key: number;

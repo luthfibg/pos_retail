@@ -119,6 +119,7 @@ class SaleService
                 'gross' => Decimal::moneyString($line['gross']),
                 'discount_amount' => Decimal::moneyString($line['discount']),
                 'discount_name' => $line['discount_name'],
+                'discount_percent' => $this->discountPercent($line['discount'], $line['gross']),
                 'line_total' => Decimal::moneyString($line['line_total']),
                 'stock_available' => Decimal::qtyString(Decimal::qty($available)),
                 'stock_sufficient' => Decimal::qty($available) >= $line['qty'],
@@ -147,20 +148,30 @@ class SaleService
             return null;
         }
 
+        // Nama diskon diambil dari aturan diskon saat ini (sale_items hanya menyimpan discount_id).
         $items = DB::table('sale_items as i')->join('products as p', 'p.id', '=', 'i.product_id')
+            ->leftJoin('discounts as d', 'd.id', '=', 'i.discount_id')
             ->where('i.sale_id', $id)->orderBy('i.id')
-            ->get(['i.id', 'i.product_id', 'p.sku', 'p.name', 'p.unit_name', 'i.qty', 'i.unit_price', 'i.discount_amount', 'i.line_total'])
-            ->map(fn ($row) => [
-                'id' => (int) $row->id,
-                'product_id' => (int) $row->product_id,
-                'sku' => $row->sku,
-                'name' => $row->name,
-                'unit_name' => $row->unit_name,
-                'qty' => $row->qty,
-                'unit_price' => $row->unit_price,
-                'discount_amount' => $row->discount_amount,
-                'line_total' => $row->line_total,
-            ])->all();
+            ->get(['i.id', 'i.product_id', 'p.sku', 'p.name', 'p.unit_name', 'i.qty', 'i.unit_price', 'i.discount_amount', 'i.line_total', 'd.name as discount_name'])
+            ->map(function ($row) {
+                $discount = Decimal::money($row->discount_amount);
+                $gross = Decimal::money($row->line_total) + $discount;
+
+                return [
+                    'id' => (int) $row->id,
+                    'product_id' => (int) $row->product_id,
+                    'sku' => $row->sku,
+                    'name' => $row->name,
+                    'unit_name' => $row->unit_name,
+                    'qty' => $row->qty,
+                    'unit_price' => $row->unit_price,
+                    'gross' => Decimal::moneyString($gross),
+                    'discount_amount' => $row->discount_amount,
+                    'discount_name' => $discount > 0 ? $row->discount_name : null,
+                    'discount_percent' => $this->discountPercent($discount, $gross),
+                    'line_total' => $row->line_total,
+                ];
+            })->all();
 
         $payment = DB::table('payments')->where('sale_id', $id)->first(['amount_tendered', 'change_given', 'amount_applied']);
 
@@ -569,6 +580,16 @@ class SaleService
         $tax = intdiv($net * $units + 5000, 10000);
 
         return [$tax, $rate->rate, $net + $tax];
+    }
+
+    /** Persen diskon terhadap harga kotor baris (satuan sen); null bila tidak ada diskon. Dihitung server agar struk tidak menghitung di klien. */
+    private function discountPercent(int $discount, int $gross): ?string
+    {
+        if ($discount <= 0 || $gross <= 0) {
+            return null;
+        }
+
+        return Decimal::moneyString(min(10000, intdiv($discount * 20000 + $gross, 2 * $gross)));
     }
 
     /** @return Collection<int, object> */

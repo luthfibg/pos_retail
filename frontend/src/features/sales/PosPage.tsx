@@ -16,10 +16,11 @@ import { Modal } from '@/components/ui/Modal';
 import { formatQty, formatRupiah } from '@/lib/format';
 import { milliToQty, moneyToCents, qtyToMilli, subtractMoney } from '@/lib/money';
 import {
-  addProduct, buildSaleInput, mapSaleErrors, mustChangeKey, needsCreditException, newIdempotencyKey,
+  addProduct, buildSaleInput, lineDiscountView, mapSaleErrors, mustChangeKey, needsCreditException, newIdempotencyKey,
   parseQty, removeLine, salePreviewChanged, setQty, validateCart, validateTendered,
   type CartLine, type CartProduct, type SaleErrors,
 } from './cartLogic';
+import { formatDiscountPercent } from '@/features/inventory/productDiscount';
 import { CreditExceptionDialog } from './CreditExceptionDialog';
 import { CustomerPicker } from './CustomerPicker';
 import { ProductSearch } from './ProductSearch';
@@ -535,12 +536,20 @@ export function PosPage() {
                 const qtyMilli = parseQty(l.qty);
                 const stockMilli = qtyToMilli(l.product.stock_sellable);
                 const overStock = qtyMilli !== null && stockMilli !== null && qtyMilli > stockMilli;
-                const hasDiscount = ql !== undefined && (moneyToCents(ql.discount_amount) ?? 0n) !== 0n;
+                const dv = lineDiscountView(ql, l.product);
                 return (
-                  <tr key={l.key} data-pos-line-key={l.key}>
+                  <tr key={l.key} data-pos-line-key={l.key} className={dv ? 'bg-emerald-50/60' : undefined}>
                     <td className="px-3 py-2">
                       <div>{l.product.name}</div>
                       <div className="font-mono text-xs text-slate-400">{l.product.sku}</div>
+                      {dv && (
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                          <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">
+                            Diskon {formatDiscountPercent(dv.percent)}
+                          </span>
+                          {dv.name && <span className="text-xs text-emerald-700">{dv.name}</span>}
+                        </div>
+                      )}
                       {e.product && <p role="alert" className="text-xs text-red-700">{e.product}</p>}
                       {e.product_id && <p role="alert" className="text-xs text-red-700">{e.product_id}</p>}
                       {ql && !ql.stock_sufficient && (
@@ -572,11 +581,21 @@ export function PosPage() {
                       <span className="text-xs text-slate-400">{l.product.unit_name}</span>
                       {e.qty && <p role="alert" className="text-xs text-red-700">{e.qty}</p>}
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{formatRupiah(ql?.unit_price ?? l.product.sell_price)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">
-                      {ql ? formatRupiah(ql.line_total) : '—'}
-                      {hasDiscount && ql && (
-                        <div className="text-xs text-emerald-700">Diskon {formatRupiah(ql.discount_amount)}{ql.discount_name ? ` (${ql.discount_name})` : ''}</div>
+                      {dv ? (
+                        <>
+                          <div className="text-xs text-slate-400 line-through">{formatRupiah(dv.unitPrice)}</div>
+                          {dv.netUnitPrice && <div className="font-semibold text-emerald-800">{formatRupiah(dv.netUnitPrice)}</div>}
+                        </>
+                      ) : formatRupiah(ql?.unit_price ?? l.product.sell_price)}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {ql ? <span className={dv ? 'font-semibold' : undefined}>{formatRupiah(ql.line_total)}</span> : '—'}
+                      {dv && dv.gross && dv.saved && (
+                        <>
+                          <div className="text-xs text-slate-400 line-through">{formatRupiah(dv.gross)}</div>
+                          <div className="text-xs font-medium text-emerald-700">Hemat {formatRupiah(dv.saved)}</div>
+                        </>
                       )}
                     </td>
                     <td className="px-3 py-2 text-right">

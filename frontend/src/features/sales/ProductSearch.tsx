@@ -5,12 +5,13 @@ import { ApiError } from '@/lib/api/client';
 import type { Product } from '@/lib/api/types';
 import { useDebounce } from '@/hooks/useDebounce';
 import { inputCls } from '@/components/ui/Field';
-import { formatQty, formatRupiah } from '@/lib/format';
+import { formatQty } from '@/lib/format';
+import { DiscountedPrice } from '@/components/ui/DiscountedPrice';
 import { isSellable, type CartProduct } from './cartLogic';
 
 const toCartProduct = (p: Product): CartProduct => ({
   id: p.id, sku: p.sku, name: p.name, unit_name: p.unit_name,
-  sell_price: p.sell_price, status: p.status, stock_sellable: p.stock_sellable,
+  sell_price: p.sell_price, status: p.status, stock_sellable: p.stock_sellable, discount: p.discount,
 });
 
 interface Props {
@@ -138,7 +139,7 @@ export function ProductSearch({ onPick, inputRef, disabled }: Props) {
                     <span className="block font-mono text-xs text-slate-400">{p.sku} · {p.barcode}</span>
                   </span>
                   <span className="shrink-0 text-right">
-                    <span className="block tabular-nums">{ok ? formatRupiah(p.sell_price) : 'Menunggu harga'}</span>
+                    <span className="block tabular-nums">{ok ? <DiscountedPrice price={p.sell_price} discount={p.discount} /> : 'Menunggu harga'}</span>
                     <span className="block text-xs text-slate-500">Stok {formatQty(p.stock_sellable)} {p.unit_name}</span>
                   </span>
                 </button>

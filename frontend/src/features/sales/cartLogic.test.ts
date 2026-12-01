@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addProduct, buildSaleInput, isShiftProblem, mapSaleErrors, mustChangeKey, needsCreditException, salePreviewChanged,
+  addProduct, buildSaleInput, isShiftProblem, lineDiscountView, mapSaleErrors, mustChangeKey, needsCreditException, salePreviewChanged,
   newIdempotencyKey, parseQty, removeLine, setQty, validateCart, validateTendered, type CartProduct,
 } from './cartLogic';
 
@@ -166,5 +166,43 @@ describe('newIdempotencyKey', () => {
     const a = newIdempotencyKey();
     expect(a).toMatch(V4);
     expect(newIdempotencyKey()).not.toBe(a);
+  });
+});
+
+describe('lineDiscountView', () => {
+  const quoteLine = {
+    qty: '2.000', unit_price: '10000.00', gross: '20000.00', discount_amount: '2000.00',
+    discount_name: 'Promo Akhir Tahun', discount_percent: '10.00', line_total: '18000.00',
+  };
+  const hint = { id: 1, name: 'Promo Produk', target_type: 'product', discount_type: 'percent', value: '10.00', percent: '10.00', unit_amount: '1000.00', final_price: '9000.00', ends_at: null } as const;
+
+  it('memakai angka resmi dari pratinjau server', () => {
+    expect(lineDiscountView(quoteLine, air)).toEqual({
+      percent: '10.00', name: 'Promo Akhir Tahun', unitPrice: '10000.00', netUnitPrice: '9000.00',
+      gross: '20000.00', saved: '2000.00', estimated: false,
+    });
+  });
+
+  it('menghitung persen sendiri bila server tidak mengirimnya (sen terdekat)', () => {
+    const view = lineDiscountView({ ...quoteLine, discount_percent: undefined, discount_amount: '1000.00', gross: '8000.00', line_total: '7000.00', qty: '1.000' }, air);
+    expect(view?.percent).toBe('12.50');
+    expect(view?.netUnitPrice).toBe('7000.00');
+  });
+
+  it('pratinjau tanpa diskon menang atas perkiraan dari daftar produk', () => {
+    const none = { ...quoteLine, discount_amount: '0.00', discount_percent: null, discount_name: null, line_total: '20000.00' };
+    expect(lineDiscountView(none, { ...air, discount: hint })).toBeNull();
+  });
+
+  it('sebelum pratinjau tiba, memakai perkiraan dari daftar produk', () => {
+    expect(lineDiscountView(undefined, { ...air, discount: hint })).toEqual({
+      percent: '10.00', name: 'Promo Produk', unitPrice: '10000.00', netUnitPrice: '9000.00',
+      gross: null, saved: null, estimated: true,
+    });
+    expect(lineDiscountView(undefined, air)).toBeNull();
+  });
+
+  it('netUnitPrice null bila qty 0', () => {
+    expect(lineDiscountView({ ...quoteLine, qty: '0.000' }, air)?.netUnitPrice).toBeNull();
   });
 });
