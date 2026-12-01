@@ -8,6 +8,7 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { StockVelocityBadge } from '@/components/ui/StockVelocityBadge';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { ExpiryProductBadge } from '@/components/ui/ExpiryBadge';
+import { DiscountedPrice } from '@/components/ui/DiscountedPrice';
 import { useAuth } from '@/features/auth/AuthProvider';
 import type { Product } from '@/lib/api/types';
 import { ProductFormDialog } from './ProductFormDialog';
@@ -179,7 +180,7 @@ export function ProductsPage() {
                   <td className="px-3 py-2 text-slate-600">{p.category_name ?? '—'}</td>
                   <td className="px-3 py-2 text-slate-600">{p.suppliers.map((supplier) => supplier.name).join(', ') || '—'}</td>
                   {canViewCost && <td className="px-3 py-2 text-right tabular-nums">{formatRupiah(p.unit_cost)}</td>}
-                  <td className="px-3 py-2 text-right tabular-nums">{formatRupiah(p.sell_price)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums"><DiscountedPrice price={p.sell_price} discount={p.discount} /></td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatQty(p.stock_sellable)} {p.unit_name}</td>
                   <td className="px-3 py-2">
                     {expiryMonitoring.isPending ? <span className="text-xs text-slate-500">Memuat…</span>

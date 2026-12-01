@@ -509,6 +509,8 @@ export interface Product {
   unit_name: string;
   track_expiry: boolean;
   sell_price: Decimal | null;
+  /** Diskon terbaik yang sedang berlaku untuk 1 unit (produk atau kategori); null bila tidak ada. */
+  discount?: ProductDiscount | null;
   unit_cost: Decimal;
   suppliers: ProductSupplier[];
   min_stock: Decimal;
@@ -518,6 +520,21 @@ export interface Product {
   stock_sellable: Decimal;
   store_floor_stock_sellable?: Decimal;
   stock_status: StockStatus;
+}
+
+export interface ProductDiscount {
+  id: number;
+  name: string;
+  target_type: 'product' | 'category';
+  discount_type: 'percent' | 'amount';
+  value: Decimal;
+  /** Persen setara terhadap harga jual (untuk diskon nominal dihitung backend), mis. "12.50". */
+  percent: Decimal;
+  /** Potongan per 1 unit. */
+  unit_amount: Decimal;
+  /** Harga jual setelah diskon per 1 unit. */
+  final_price: Decimal;
+  ends_at: string | null;
 }
 
 export interface ProductInput {

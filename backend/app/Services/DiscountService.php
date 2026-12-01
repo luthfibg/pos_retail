@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Support\Decimal;
 use Carbon\Carbon;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -115,6 +116,87 @@ class DiscountService
         });
 
         return $this->find($storeId, $id);
+    }
+
+    /**
+     * Diskon terbaik yang berlaku sekarang untuk 1 unit setiap produk, untuk ditampilkan di daftar produk.
+     * Rumus dan pemilihan "terbesar" sama dengan SaleService (qty 1); hanya produk berharga jual yang punya diskon.
+     * Satu kueri diskon untuk semua produk (tanpa N+1).
+     *
+     * @param  iterable<object>  $products  objek dengan id, category_id, sell_price
+     * @return array<int, array<string, mixed>> product_id => ringkasan diskon (produk tanpa diskon tidak ada)
+     */
+    public function activeUnitDiscounts(int $storeId, iterable $products): array
+    {
+        $rows = collect($products)->filter(fn ($p) => $p->sell_price !== null)->values();
+        if ($rows->isEmpty()) {
+            return [];
+        }
+
+        $now = $this->now();
+        $productIds = $rows->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $categoryIds = $rows->pluck('category_id')->filter()->map(fn ($id) => (int) $id)->unique()->values()->all();
+
+        $discounts = DB::table('discounts')->where('store_id', $storeId)->where('is_active', 1)
+            ->where('starts_at', '<=', $now)
+            ->where(function ($q) use ($now) {
+                $q->whereNull('ends_at')->orWhere('ends_at', '>=', $now);
+            })
+            ->where(function ($q) use ($productIds, $categoryIds) {
+                $q->where(fn ($p) => $p->where('target_type', 'product')->whereIn('target_id', $productIds))
+                    ->orWhere(fn ($c) => $c->where('target_type', 'category')->whereIn('target_id', $categoryIds));
+            })
+            ->orderBy('id')
+            ->get();
+
+        $result = [];
+
+        foreach ($rows as $product) {
+            $price = Decimal::money($product->sell_price);
+            if ($price <= 0) {
+                continue;
+            }
+
+            $best = null;
+            foreach ($discounts as $discount) {
+                $matches = ($discount->target_type === 'product' && (int) $discount->target_id === (int) $product->id)
+                    || ($discount->target_type === 'category' && $product->category_id !== null && (int) $discount->target_id === (int) $product->category_id);
+                if (! $matches) {
+                    continue;
+                }
+
+                $value = Decimal::money($discount->value);
+                $amount = $discount->discount_type === 'percent' ? intdiv($price * $value + 5000, 10000) : $value;
+                $amount = min($amount, $price);
+
+                if ($amount > 0 && ($best === null || $amount > $best['amount'])) {
+                    $best = ['amount' => $amount, 'discount' => $discount];
+                }
+            }
+
+            if ($best === null) {
+                continue;
+            }
+
+            $discount = $best['discount'];
+            $percentHundredths = $discount->discount_type === 'percent'
+                ? Decimal::money($discount->value)
+                : intdiv($best['amount'] * 20000 + $price, 2 * $price);
+
+            $result[(int) $product->id] = [
+                'id' => (int) $discount->id,
+                'name' => $discount->name,
+                'target_type' => $discount->target_type,
+                'discount_type' => $discount->discount_type,
+                'value' => $discount->value,
+                'percent' => Decimal::moneyString(min($percentHundredths, 10000)),
+                'unit_amount' => Decimal::moneyString($best['amount']),
+                'final_price' => Decimal::moneyString($price - $best['amount']),
+                'ends_at' => $discount->ends_at,
+            ];
+        }
+
+        return $result;
     }
 
     // ------------------------------------------------------------------ internal

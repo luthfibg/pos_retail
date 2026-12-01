@@ -20,6 +20,7 @@ class MigrationService
         private AuditLogger $audit,
         private MigrationGate $gate,
         private PermissionResolver $permissions,
+        private PurchaseOrderOwnerSettingService $ownerSettings,
     ) {}
 
     /** @return array<string, mixed> */
@@ -38,6 +39,9 @@ class MigrationService
         $accessible = $storeId !== null
             && $status !== 'removed'
             && $this->permissions->allows($user, 'migration.manage', $storeId);
+        $blockers = $status === 'removed' || $status === 'completed' || $storeId === null
+            ? []
+            : $this->completionBlockers($storeId, $migration);
 
         return [
             'status' => $status,
@@ -75,9 +79,51 @@ class MigrationService
                     'confirmed_at' => $migration?->cash_confirmed_at,
                 ];
             }, self::STAGES),
-            'can_complete' => false,
-            'blockers' => [],
+            'can_complete' => $status === 'in_progress' && $blockers === [],
+            'blockers' => $blockers,
         ];
+    }
+
+    /**
+     * @return list<array{code: string, message: string}>
+     */
+    public function completionBlockers(int $storeId, ?object $migration = null): array
+    {
+        $migration ??= DB::table('data_migrations')->where('store_id', $storeId)->first();
+        $blockers = [];
+
+        if ($migration === null || $migration->cash_confirmed_at === null) {
+            $blockers[] = ['code' => 'stage_cash_unconfirmed', 'message' => 'Konfirmasi tahap Saldo Awal Kas Besar.'];
+        }
+        if ($migration === null || $migration->stock_confirmed_at === null) {
+            $blockers[] = ['code' => 'stage_stock_unconfirmed', 'message' => 'Konfirmasi tahap Stok Awal.'];
+        }
+        if ($migration === null || $migration->receivables_confirmed_at === null) {
+            $blockers[] = ['code' => 'stage_receivables_unconfirmed', 'message' => 'Konfirmasi tahap Piutang Debitur.'];
+        }
+        if ($this->ownerSettings->get($storeId)['owner'] === null) {
+            $blockers[] = ['code' => 'owner_not_set', 'message' => 'Atur akun Owner di Pengaturan toko.'];
+        }
+
+        $activeMainCashAccounts = DB::table('fund_accounts')
+            ->where('store_id', $storeId)
+            ->where('type', 'main_cash')
+            ->where('is_active', true)
+            ->count();
+        if ($activeMainCashAccounts !== 1) {
+            $blockers[] = ['code' => 'main_cash_missing', 'message' => 'Toko harus memiliki tepat satu akun Kas Besar aktif.'];
+        }
+
+        $hasStoreFloor = DB::table('locations')
+            ->where('store_id', $storeId)
+            ->where('type', 'store_floor')
+            ->where('is_active', true)
+            ->exists();
+        if (! $hasStoreFloor) {
+            $blockers[] = ['code' => 'store_location_missing', 'message' => 'Aktifkan lokasi lantai toko sebelum menyelesaikan migrasi.'];
+        }
+
+        return $blockers;
     }
 
     /** @return array<string, mixed> */

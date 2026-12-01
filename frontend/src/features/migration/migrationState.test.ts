@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MigrationStage } from '@/lib/api/types';
-import { firstIncompleteMigrationPath, migrationStageIndicator } from './migrationState';
+import { firstIncompleteMigrationPath, migrationEntryPath, migrationStageIndicator } from './migrationState';
 
 describe('migration stage navigation', () => {
   it('shows the status for each stage state', () => {
@@ -21,5 +21,17 @@ describe('migration stage navigation', () => {
       .toBe('/migration/receivables');
     expect(firstIncompleteMigrationPath(stages.map((stage) => ({ ...stage, state: 'confirmed' }))))
       .toBe('/migration/summary');
+  });
+
+  it('opens Resume before migration starts so start and remove actions are available', () => {
+    const stages: MigrationStage[] = [
+      { key: 'cash', label: 'Saldo Awal', state: 'empty' },
+      { key: 'stock', label: 'Stok Awal', state: 'empty' },
+      { key: 'receivables', label: 'Piutang Debitur', state: 'empty' },
+      { key: 'summary', label: 'Resume', state: 'empty' },
+    ];
+
+    expect(migrationEntryPath('not_started', stages)).toBe('/migration/summary');
+    expect(migrationEntryPath('in_progress', stages)).toBe('/migration/cash');
   });
 });

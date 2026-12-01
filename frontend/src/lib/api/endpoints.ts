@@ -43,6 +43,7 @@ import type {
   MigrationReceivableImportPreview,
   MigrationReceivableDraftInput,
   MigrationStage,
+  MigrationSummary,
 } from './types';
 
 export const authApi = {
@@ -54,7 +55,23 @@ export const authApi = {
 
 export const migrationApi = {
   status: () => api<{ data: MigrationStatus }>('/migration/status').then((r) => r.data),
+  summary: () => api<{ data: MigrationSummary }>('/migration/summary').then((r) => r.data),
   start: () => api<{ data: MigrationStatus }>('/migration/start', { method: 'POST' }).then((r) => r.data),
+  complete: (credentials: {
+    approver_user_id?: number;
+    approver_username: string;
+    approver_password?: string;
+    approver_key?: string;
+  }) => api<{ data: { status: 'completed'; completed_at: string; summary: NonNullable<MigrationSummary['snapshot']> } }>(
+    '/migration/complete',
+    { method: 'POST', body: credentials },
+  ).then((r) => r.data),
+  remove: (credentials: {
+    approver_user_id?: number;
+    approver_username: string;
+    approver_password?: string;
+    approver_key?: string;
+  }) => api<{ data: { status: 'removed' } }>('/migration/remove', { method: 'POST', body: credentials }).then((r) => r.data),
   saveCash: (input: MigrationCashInput) =>
     api<{ data: MigrationStage }>('/migration/cash', { method: 'PUT', body: input }).then((r) => r.data),
   confirmCash: () =>

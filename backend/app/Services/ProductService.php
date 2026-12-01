@@ -26,6 +26,7 @@ class ProductService
         private AuditLogger $audit,
         private NumberSequence $sequences,
         private PurchaseRequisitionService $requisitions,
+        private DiscountService $discounts,
     ) {}
 
     /** @param array<string, mixed> $filters */
@@ -52,8 +53,9 @@ class ProductService
 
         $products = $query->orderBy('products.name')->paginate($perPage);
         $supplierMap = $this->suppliersByProduct($products->getCollection()->pluck('id')->map(fn ($id) => (int) $id)->all());
+        $discountMap = $this->discounts->activeUnitDiscounts($storeId, $products->getCollection());
 
-        return $products->through(fn ($row) => $this->present($row, $supplierMap[(int) $row->id] ?? []));
+        return $products->through(fn ($row) => $this->present($row, $supplierMap[(int) $row->id] ?? [], $discountMap[(int) $row->id] ?? null));
     }
 
     /** @return array<string, mixed>|null */
@@ -67,7 +69,9 @@ class ProductService
 
         $supplierMap = $this->suppliersByProduct([(int) $row->id]);
 
-        return $this->present($row, $supplierMap[(int) $row->id] ?? []);
+        $discountMap = $this->discounts->activeUnitDiscounts($storeId, [$row]);
+
+        return $this->present($row, $supplierMap[(int) $row->id] ?? [], $discountMap[(int) $row->id] ?? null);
     }
 
     /** @return array<string, mixed>|null */
@@ -81,7 +85,9 @@ class ProductService
 
         $supplierMap = $this->suppliersByProduct([(int) $row->id]);
 
-        return $this->present($row, $supplierMap[(int) $row->id] ?? []);
+        $discountMap = $this->discounts->activeUnitDiscounts($storeId, [$row]);
+
+        return $this->present($row, $supplierMap[(int) $row->id] ?? [], $discountMap[(int) $row->id] ?? null);
     }
 
     /**
@@ -325,7 +331,10 @@ class ProductService
     }
 
     /** @return array<string, mixed> */
-    private function present(object $row, array $suppliers): array
+    /**
+     * @param  array<string, mixed>|null  $discount  diskon terbaik yang sedang berlaku untuk 1 unit (DiscountService::activeUnitDiscounts)
+     */
+    private function present(object $row, array $suppliers, ?array $discount = null): array
     {
         $stock = (string) $row->stock_sellable;
 
@@ -339,6 +348,7 @@ class ProductService
             'unit_name' => $row->unit_name,
             'track_expiry' => (bool) $row->track_expiry,
             'sell_price' => $row->sell_price,
+            'discount' => $discount,
             'unit_cost' => $row->unit_cost,
             'suppliers' => $suppliers,
             'min_stock' => $row->min_stock,

@@ -8,12 +8,14 @@ use App\Http\Requests\DeleteMigrationReceivableLinesRequest;
 use App\Http\Requests\DeleteMigrationStockLinesRequest;
 use App\Http\Requests\ImportMigrationReceivablesRequest;
 use App\Http\Requests\ImportMigrationStockRequest;
+use App\Http\Requests\MigrationOwnerAuthorizationRequest;
 use App\Http\Requests\StoreMigrationCashRequest;
 use App\Http\Requests\StoreMigrationReceivableLinesRequest;
 use App\Http\Requests\StoreMigrationStockLinesRequest;
 use App\Http\Requests\UpdateMigrationReceivableLineRequest;
 use App\Http\Requests\UpdateMigrationStockLineRequest;
 use App\Services\MigrationCashService;
+use App\Services\MigrationFinalizer;
 use App\Services\MigrationReceivableService;
 use App\Services\MigrationService;
 use App\Services\MigrationStockService;
@@ -25,6 +27,7 @@ class MigrationController extends Controller
 {
     public function __construct(
         private MigrationService $migration,
+        private MigrationFinalizer $finalizer,
         private MigrationCashService $cash,
         private MigrationReceivableService $receivables,
         private MigrationStockService $stock,
@@ -38,6 +41,38 @@ class MigrationController extends Controller
         return response()->json(['data' => $this->migration->status(
             $user,
             $this->stores->idFor($user),
+        )]);
+    }
+
+    public function summary(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        return response()->json(['data' => $this->finalizer->summary(
+            $user,
+            $this->stores->requireIdFor($user),
+        )]);
+    }
+
+    public function complete(MigrationOwnerAuthorizationRequest $request): JsonResponse
+    {
+        $user = $request->user();
+
+        return response()->json(['data' => $this->finalizer->complete(
+            $user,
+            $this->stores->requireIdFor($user),
+            $request->validated(),
+        )]);
+    }
+
+    public function remove(MigrationOwnerAuthorizationRequest $request): JsonResponse
+    {
+        $user = $request->user();
+
+        return response()->json(['data' => $this->finalizer->remove(
+            $user,
+            $this->stores->requireIdFor($user),
+            $request->validated(),
         )]);
     }
 

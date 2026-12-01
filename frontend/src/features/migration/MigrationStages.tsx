@@ -1,39 +1,79 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from 'react-router-dom';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Field, inputCls } from '@/components/ui/Field';
 import { LocalDecimalInput } from '@/components/ui/LocalDecimalInput';
-import { migrationApi } from '@/lib/api/endpoints';
-import { formatRupiah } from '@/lib/format';
+import { Modal } from '@/components/ui/Modal';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { migrationApi, settingsApi } from '@/lib/api/endpoints';
+import type { ApprovalAuthMode, MigrationBlocker, MigrationSummary } from '@/lib/api/types';
+import { formatQty, formatRupiah } from '@/lib/format';
 import { buildMigrationCashInput, validateMigrationCash } from './migrationCashForm';
 import { useMigrationContext } from './MigrationLayout';
+import { migrationStageIndicator } from './migrationState';
+import { OwnerApprovalFields } from './OwnerApprovalFields';
 import { MigrationStockStage } from './MigrationStockStage';
 
-function Stage({ stageKey }: { stageKey: 'summary' }) {
-  const { status, start, startPending, startError } = useMigrationContext();
-  const stage = status.stages.find((item) => item.key === stageKey);
-  if (!stage) return null;
+type FinalizerAction = 'complete' | 'remove';
+type OwnerCredentials = {
+  approver_username: string;
+  approver_password: string;
+  approver_key: string;
+};
+
+const emptyOwnerCredentials = (): OwnerCredentials => ({
+  approver_username: '',
+  approver_password: '',
+  approver_key: '',
+});
+
+function blockerPath(code: string): string | null {
+  if (code === 'stage_cash_unconfirmed') return '/migration/cash';
+  if (code === 'stage_stock_unconfirmed') return '/migration/stock';
+  if (code === 'stage_receivables_unconfirmed') return '/migration/receivables';
+  if (code === 'owner_not_set') return '/settings#purchase-order-owner';
+  if (code === 'main_cash_missing' || code === 'store_location_missing') return '/settings';
+  return null;
+}
+
+function SummaryValues({ summary }: { summary: MigrationSummary }) {
+  return (
+    <dl className="grid gap-3 text-sm sm:grid-cols-3">
+      <div className="rounded-md bg-slate-50 p-3">
+        <dt className="text-slate-600">Saldo Kas Besar · {migrationStageIndicator(summary.cash.state)}</dt>
+        <dd className="mt-1 font-semibold tabular-nums">{formatRupiah(summary.cash.amount)}</dd>
+      </div>
+      <div className="rounded-md bg-slate-50 p-3">
+        <dt className="text-slate-600">Stok Awal · {migrationStageIndicator(summary.stock.state)}</dt>
+        <dd className="mt-1 font-semibold">{formatQty(String(summary.stock.products))} produk · {formatRupiah(summary.stock.inventory_value)}</dd>
+        <dd className="text-xs text-slate-500">{formatQty(String(summary.stock.lines))} baris stok · {formatQty(String(summary.stock.active_products_without_stock))} produk aktif tanpa stok migrasi</dd>
+      </div>
+      <div className="rounded-md bg-slate-50 p-3">
+        <dt className="text-slate-600">Piutang Debitur · {migrationStageIndicator(summary.receivables.state)}</dt>
+        <dd className="mt-1 font-semibold">{formatQty(String(summary.receivables.customers))} debitur · {formatRupiah(summary.receivables.total)}</dd>
+        <dd className="text-xs text-slate-500">{formatQty(String(summary.receivables.lines))} baris piutang</dd>
+      </div>
+    </dl>
+  );
+}
+
+function BlockerList({ items, title }: { items: MigrationBlocker[]; title: string }) {
+  if (items.length === 0) return null;
 
   return (
-    <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-4">
-      <h2 className="text-lg font-semibold">{stage.label}</h2>
-      {status.status === 'not_started' ? (
-        <>
-          <ErrorNotice error={startError} />
-          <button
-            type="button"
-            disabled={startPending}
-            onClick={start}
-            className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
-          >
-            {startPending ? 'Memulai…' : 'Mulai Migrasi'}
-          </button>
-        </>
-      ) : (
-        <p className="text-sm text-slate-600">
-          {status.status === 'completed' ? 'Tahap hanya-baca.' : 'Tahap migrasi.'}
-        </p>
-      )}
+    <section className="space-y-2">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <ul className="list-inside list-disc space-y-1 text-sm text-slate-700">
+        {items.map((item) => {
+          const to = blockerPath(item.code);
+          return (
+            <li key={item.code}>
+              {to ? <Link className="text-blue-700 underline" to={to}>{item.message}</Link> : item.message}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -191,5 +231,200 @@ export function StockStage() {
 }
 
 export function SummaryStage() {
-  return <Stage stageKey="summary" />;
+  const { status, start, startPending, startError } = useMigrationContext();
+  const { me } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [action, setAction] = useState<FinalizerAction | null>(null);
+  const [credentials, setCredentials] = useState<OwnerCredentials>(emptyOwnerCredentials);
+  const approvalMode: ApprovalAuthMode = me?.approval_auth_mode ?? 'password';
+  const summaryQuery = useQuery({
+    queryKey: ['migration', 'summary'],
+    queryFn: migrationApi.summary,
+  });
+  const ownerQuery = useQuery({
+    queryKey: ['settings', 'purchase-order-owner'],
+    queryFn: settingsApi.purchaseOrderOwner,
+  });
+  const complete = useMutation({
+    mutationFn: () => migrationApi.complete({
+      approver_username: credentials.approver_username.trim(),
+      ...(ownerQuery.data?.owner ? { approver_user_id: ownerQuery.data.owner.id } : {}),
+      ...(approvalMode !== 'key' ? { approver_password: credentials.approver_password } : {}),
+      ...(approvalMode !== 'password' ? { approver_key: credentials.approver_key } : {}),
+    }),
+    onSuccess: async () => {
+      setAction(null);
+      setCredentials(emptyOwnerCredentials());
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['migration', 'status'] }),
+        queryClient.invalidateQueries({ queryKey: ['migration', 'summary'] }),
+      ]);
+    },
+  });
+  const remove = useMutation({
+    mutationFn: () => migrationApi.remove({
+      approver_username: credentials.approver_username.trim(),
+      ...(ownerQuery.data?.owner ? { approver_user_id: ownerQuery.data.owner.id } : {}),
+      ...(approvalMode !== 'key' ? { approver_password: credentials.approver_password } : {}),
+      ...(approvalMode !== 'password' ? { approver_key: credentials.approver_key } : {}),
+    }),
+    onSuccess: async () => {
+      setAction(null);
+      setCredentials(emptyOwnerCredentials());
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['migration', 'status'] }),
+        queryClient.invalidateQueries({ queryKey: ['migration', 'summary'] }),
+      ]);
+      navigate('/', { replace: true });
+    },
+  });
+
+  const summary = summaryQuery.data;
+  const busy = complete.isPending || remove.isPending;
+  const ownerConfigured = Boolean(ownerQuery.data?.owner);
+  const authorized = credentials.approver_username.trim() !== ''
+    && (approvalMode === 'key' || credentials.approver_password !== '')
+    && (approvalMode === 'password' || credentials.approver_key !== '');
+  function updateCredential(field: keyof OwnerCredentials, value: string) {
+    setCredentials((current) => ({ ...current, [field]: value }));
+  }
+
+  return (
+    <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
+      <h2 className="text-lg font-semibold">Resume Migrasi</h2>
+      <ErrorNotice error={summaryQuery.error} />
+      {status.status === 'not_started' ? (
+        <div className="space-y-3">
+          <p className="text-sm text-slate-600">Mulai migrasi untuk mengisi saldo kas, stok awal, dan piutang.</p>
+          <ErrorNotice error={startError} />
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={startPending}
+              onClick={start}
+              className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+            >
+              {startPending ? 'Memulai…' : 'Mulai Migrasi'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAction('remove')}
+              className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+            >
+              Hapus Migrasi
+            </button>
+          </div>
+        </div>
+      ) : summaryQuery.isPending ? (
+        <p className="text-sm text-slate-500">Memuat ringkasan…</p>
+      ) : summary ? (
+        <>
+          {status.status === 'completed' ? (
+            <>
+              <p className="text-sm text-emerald-800">
+                Selesai pada {summary.snapshot?.cutover_date ?? '—'}. Data hasil migrasi sudah diposting dan hanya-baca.
+              </p>
+              {summary.snapshot && (
+                <dl className="grid gap-3 text-sm sm:grid-cols-3">
+                  <div className="rounded-md bg-slate-50 p-3">
+                    <dt className="text-slate-600">Kas diposting</dt>
+                    <dd className="mt-1 font-semibold">{formatRupiah(summary.snapshot.cash.amount)}</dd>
+                  </div>
+                  <div className="rounded-md bg-slate-50 p-3">
+                    <dt className="text-slate-600">Stok diposting</dt>
+                    <dd className="mt-1 font-semibold">{formatQty(String(summary.snapshot.stock.product_count))} produk · {formatRupiah(summary.snapshot.stock.inventory_value)}</dd>
+                    <dd className="text-xs text-slate-500">{summary.snapshot.stock.document_numbers.join(', ') || 'Tanpa dokumen stok'}</dd>
+                  </div>
+                  <div className="rounded-md bg-slate-50 p-3">
+                    <dt className="text-slate-600">Piutang diposting</dt>
+                    <dd className="mt-1 font-semibold">{formatQty(String(summary.snapshot.receivables.customer_count))} debitur · {formatRupiah(summary.snapshot.receivables.total)}</dd>
+                  </div>
+                </dl>
+              )}
+              <button
+                type="button"
+                onClick={() => setAction('remove')}
+                className="rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+              >
+                Hapus Migrasi
+              </button>
+            </>
+          ) : (
+            <>
+              <SummaryValues summary={summary} />
+              <div className="flex flex-wrap gap-2">
+                {status.stages.filter((stage) => stage.key !== 'summary').map((stage) => (
+                  <Link key={stage.key} to={`/migration/${stage.key}`} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">
+                    Buka {stage.label}
+                  </Link>
+                ))}
+              </div>
+              <BlockerList items={summary.blockers} title="Belum dapat diselesaikan" />
+              <BlockerList items={summary.warnings} title="Peringatan" />
+              <button
+                type="button"
+                disabled={!summary.can_complete || busy}
+                onClick={() => setAction('complete')}
+                className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+              >
+                Selesaikan Migrasi
+              </button>
+            </>
+          )}
+        </>
+      ) : null}
+      {action && (
+        <Modal
+          title={action === 'complete' ? 'Selesaikan Migrasi' : 'Hapus Akses Migrasi'}
+          onClose={() => !busy && setAction(null)}
+        >
+          <div className="space-y-4 p-5">
+            <ErrorNotice error={ownerQuery.error ?? complete.error ?? remove.error} />
+            <p className="text-sm text-slate-700">
+              {action === 'complete'
+                ? 'Saldo kas, stok, dan piutang akan diposting sebagai satu transaksi. Tindakan ini tidak dapat dibatalkan.'
+                : 'Draft migrasi akan dihapus. Data yang sudah diposting setelah migrasi selesai tetap dipertahankan.'}
+            </p>
+            {action === 'complete' && summary && <SummaryValues summary={summary} />}
+            <Field label="Username Owner">
+              <input
+                className={inputCls}
+                autoComplete="username"
+                required
+                value={credentials.approver_username}
+                onChange={(event) => updateCredential('approver_username', event.target.value)}
+              />
+            </Field>
+            <OwnerApprovalFields
+              mode={approvalMode}
+              ownerName={ownerQuery.data?.owner?.name}
+              ownerLoading={ownerQuery.isLoading}
+              ownerConfigured={ownerQuery.data ? ownerConfigured : undefined}
+              credentials={credentials}
+              onChange={updateCredential}
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setAction(null)}
+                className="rounded-md border border-slate-300 px-3 py-2 text-sm"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={busy || ownerQuery.isLoading || ownerQuery.isError || !ownerConfigured || !authorized}
+                onClick={() => action === 'complete' ? complete.mutate() : remove.mutate()}
+                className={`rounded-md px-3 py-2 text-sm font-medium text-white disabled:opacity-60 ${action === 'remove' ? 'bg-red-700' : 'bg-slate-900'}`}
+              >
+                {busy ? 'Memproses…' : action === 'complete' ? 'Konfirmasi Selesaikan' : 'Konfirmasi Hapus'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
 }

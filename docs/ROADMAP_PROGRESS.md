@@ -149,7 +149,7 @@ Hak akses UI menggunakan permission dan tidak bergantung pada nama role sehingga
 
 ### Migrasi Data — Handoff 00 / Handoff #1
 
-Fondasi backend/frontend tersedia sebagai jalur fitur terpisah dari tahapan Paket 1: status migrasi per toko, izin dan menu tunggal, status/start API, audit awal, penangguhan PR otomatis selama migrasi, serta tab Saldo Awal, Stok Awal, Piutang Debitur, dan Resume. Handoff #1 menyediakan kerangka, #2 tahap saldo Kas Besar, #3 draft stok awal, dan #4 draft saldo piutang per debitur. Penyelesaian/penghapusan migrasi tetap menunggu Handoff #5.
+Fondasi backend/frontend tersedia sebagai jalur fitur terpisah dari tahapan Paket 1: status migrasi per toko, izin dan menu tunggal, status/start API, audit awal, penangguhan PR otomatis selama migrasi, serta tab Saldo Awal, Stok Awal, Piutang Debitur, dan Resume. Handoff #1 menyediakan kerangka, #2 tahap saldo Kas Besar, #3 draft stok awal, #4 draft saldo piutang per debitur, dan #5 menghubungkan ketiganya ke penyelesaian/penghapusan atomik. Implementasi Handoff #5 tersedia; uji klik dan beberapa skenario otorisasi/edge-case masih terbuka.
 
 ### Migrasi Data — Handoff #2: Saldo Awal Kas Besar
 
@@ -167,7 +167,13 @@ Validasi: `MigrationStockTest` 10/101, Pint terkait, `npm run typecheck`, build,
 
 Keputusan pengguna: hanya debitur aktif/terverifikasi dan belum diarsipkan yang dapat dipilih atau diimpor; laporan tahunan menempatkan saldo pada tahun periode invoice, bukan tahun cutover. Implementasi menambah draft per debitur, pencarian debitur aktif, impor CSV dengan pratinjau, konfirmasi, helper posting tertunda untuk Handoff #5, alokasi pembayaran/batas kredit, invoice saldo-awal-saja, dan rincian saldo pada laporan tahunan.
 
-Validasi: backend terarah `MigrationReceivablesTest`, `BillingTest`, dan `MigrationFoundationTest` lulus (28 test/411 assertions); Pint file service/controller/test terkait lulus dan `BillingService.php` lolos `php -l`. Frontend `npm run typecheck`, `npm test` (302/46), dan `npm run build` lulus; build memberi peringatan chunk utama 594.21 kB. Uji klik browser belum dilakukan; helper `postReceivables()` menunggu integrasi penyelesaian pada Handoff #5.
+Validasi: backend terarah `MigrationReceivablesTest`, `BillingTest`, dan `MigrationFoundationTest` lulus (28 test/411 assertions); Pint file service/controller/test terkait lulus dan `BillingService.php` lolos `php -l`. Frontend `npm run typecheck`, `npm test` (302/46), dan `npm run build` lulus; build memberi peringatan chunk utama 594.21 kB. Uji klik browser belum dilakukan. `postReceivables()` kini dipanggil bersama posting kas dan stok saat finalisasi Handoff #5.
+
+### Migrasi Data — Handoff #5: Resume, Selesaikan, dan Hapus (implementasi)
+
+API Resume menghitung blocker dan peringatan; Selesaikan memposting kas, stok, dan piutang dalam satu transaksi lalu menyegarkan PR otomatis penuh. Status completed menjadi hanya-baca. Hapus meminta otorisasi Owner, menghapus draft tetapi mempertahankan ringkasan hasil posting, dan mengalihkan pengguna ke HomeRedirect. Penghapusan sebelum migrasi dimulai masih mengikuti asumsi pada Handoff #00.
+
+Validasi terarah: seluruh tes backend migrasi 37/387 lulus; Pint file PHP terkait lulus; frontend typecheck, seluruh test (304/46), dan build lulus. Build memberi peringatan chunk utama >500 kB. Uji klik dan beberapa kasus integrasi PR/keuangan masih terbuka.
 
 ---
 

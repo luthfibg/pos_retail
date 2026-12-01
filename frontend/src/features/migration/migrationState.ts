@@ -1,4 +1,4 @@
-import type { MigrationStage, MigrationStageKey } from '@/lib/api/types';
+import type { MigrationStage, MigrationStageKey, MigrationStatusCode } from '@/lib/api/types';
 
 const STAGE_PATH: Record<MigrationStageKey, string> = {
   cash: '/migration/cash',
@@ -15,4 +15,8 @@ export function migrationStageIndicator(state: MigrationStage['state']): string 
 export function firstIncompleteMigrationPath(stages: MigrationStage[]): string {
   const stage = stages.find((item) => item.state !== 'confirmed');
   return stage ? STAGE_PATH[stage.key] : '/migration/summary';
+}
+
+export function migrationEntryPath(status: MigrationStatusCode, stages: MigrationStage[]): string {
+  return status === 'not_started' ? '/migration/summary' : firstIncompleteMigrationPath(stages);
 }

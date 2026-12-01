@@ -259,6 +259,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
           'Jumlah isi ulang 0: Permintaan otomatis tidak dibuat.',
           'Penjualan memakai FEFO untuk produk berlacak kedaluwarsa.',
           'Harga hanya Admin yang dapat mengubah.',
+          'Produk yang sedang diskon menampilkan label Diskon (persen), harga asli dicoret, dan harga diskon di kolom Harga jual.',
         ],
       },
       {
@@ -948,6 +949,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
         items: [
           'Hanya Admin yang mengatur diskon.',
           'Di kasir, diskon berlaku terbesar dipilih otomatis.',
+          'Diskon yang sedang berlaku tampil di Stok Barang; diskon terjadwal atau nonaktif tidak tampil.',
           'Target diskon tidak dapat diubah; buat diskon baru.',
         ],
       },

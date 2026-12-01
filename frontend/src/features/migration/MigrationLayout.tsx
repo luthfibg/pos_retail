@@ -3,7 +3,7 @@ import { NavLink, Navigate, Outlet, useLocation, useOutletContext } from 'react-
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { migrationApi } from '@/lib/api/endpoints';
 import type { MigrationStatus } from '@/lib/api/types';
-import { firstIncompleteMigrationPath, migrationStageIndicator } from './migrationState';
+import { migrationEntryPath, migrationStageIndicator } from './migrationState';
 
 export interface MigrationOutletContext {
   status: MigrationStatus;
@@ -27,14 +27,14 @@ export function MigrationLayout() {
     mutationFn: migrationApi.start,
     onSuccess: async (status) => {
       queryClient.setQueryData(['migration', 'status'], status);
-      await queryClient.invalidateQueries({ queryKey: ['migration', 'status'] });
+      await queryClient.invalidateQueries({ queryKey: ['migration'] });
     },
   });
 
   if (statusQuery.isPending) return <p className="p-6 text-sm text-slate-500">Memuat migrasi…</p>;
   if (statusQuery.isError) return <div className="p-6"><ErrorNotice error={statusQuery.error} /></div>;
   if (!statusQuery.data.accessible || statusQuery.data.status === 'removed') {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/" replace />;
   }
 
   const status = statusQuery.data;
@@ -88,8 +88,8 @@ export function MigrationRedirect() {
   if (statusQuery.isPending) return <p className="p-6 text-sm text-slate-500">Memuat migrasi…</p>;
   if (statusQuery.isError) return <div className="p-6"><ErrorNotice error={statusQuery.error} /></div>;
   if (!statusQuery.data.accessible || statusQuery.data.status === 'removed') {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/" replace />;
   }
 
-  return <Navigate to={firstIncompleteMigrationPath(statusQuery.data.stages)} replace />;
+  return <Navigate to={migrationEntryPath(statusQuery.data.status, statusQuery.data.stages)} replace />;
 }
