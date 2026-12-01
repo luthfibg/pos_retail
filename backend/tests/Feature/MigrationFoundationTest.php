@@ -77,7 +77,32 @@ class MigrationFoundationTest extends SeededTestCase
             ->assertOk()
             ->assertJsonPath('data.status', 'removed')
             ->assertJsonPath('data.accessible', false)
-            ->assertJsonPath('data.started_at', null);
+            ->assertJsonPath('data.started_at', null)
+            ->assertJsonPath('data.stages', []);
+    }
+
+    public function test_status_hides_stage_details_from_users_without_migration_manage_permission(): void
+    {
+        $this->signIn('Admin');
+        $this->postJson('/api/migration/start')->assertCreated();
+        $this->putJson('/api/migration/cash', [
+            'amount' => '123456.78',
+            'note' => 'Catatan kas rahasia',
+        ])->assertOk();
+
+        $cashier = $this->makeUser('Kasir', 'kasir-migrasi-redacted');
+        Sanctum::actingAs($cashier, ['*']);
+
+        $this->getJson('/api/migration/status')
+            ->assertOk()
+            ->assertJsonPath('data.status', 'in_progress')
+            ->assertJsonPath('data.accessible', false)
+            ->assertJsonPath('data.started_at', null)
+            ->assertJsonPath('data.stages', [])
+            ->assertJsonPath('data.can_complete', false)
+            ->assertJsonPath('data.blockers', [])
+            ->assertJsonMissing(['123456.78'])
+            ->assertJsonMissing(['Catatan kas rahasia']);
     }
 
     public function test_status_does_not_expose_another_store_migration(): void

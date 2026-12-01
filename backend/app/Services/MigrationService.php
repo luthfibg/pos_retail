@@ -26,6 +26,24 @@ class MigrationService
     /** @return array<string, mixed> */
     public function status(User $user, ?int $storeId): array
     {
+        $hasPermission = $storeId !== null
+            && $this->permissions->allows($user, 'migration.manage', $storeId);
+        if (! $hasPermission) {
+            $status = $storeId === null
+                ? 'not_started'
+                : (string) (DB::table('data_migrations')->where('store_id', $storeId)->value('status') ?? 'not_started');
+
+            return [
+                'status' => $status,
+                'accessible' => false,
+                'started_at' => null,
+                'completed_at' => null,
+                'stages' => [],
+                'can_complete' => false,
+                'blockers' => [],
+            ];
+        }
+
         $migration = $storeId === null
             ? null
             : DB::table('data_migrations')->where('store_id', $storeId)->first();
@@ -37,9 +55,7 @@ class MigrationService
             : (int) DB::table('data_migration_receivable_lines')->where('migration_id', $migration->id)->count();
         $cashRegisters = $storeId === null ? [] : $this->cashRegisters($storeId, $migration);
         $status = $migration->status ?? 'not_started';
-        $accessible = $storeId !== null
-            && $status !== 'removed'
-            && $this->permissions->allows($user, 'migration.manage', $storeId);
+        $accessible = $status !== 'removed';
         $blockers = $status === 'removed' || $status === 'completed' || $storeId === null
             ? []
             : $this->completionBlockers($storeId, $migration);
