@@ -30,13 +30,13 @@ export function DigitGuideInput({
     <span className="relative block">
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-[1px] z-0 flex items-center overflow-hidden whitespace-pre px-3 text-sm"
+        className="pointer-events-none absolute inset-px z-0 flex items-center overflow-hidden whitespace-pre px-3 text-sm"
       >
         <span className="text-slate-900">{value}</span>
         <span className="text-slate-400">{digitGuidePlaceholderSuffix(value, digitCount)}</span>
       </span>
       <input
-        className={`${inputCls} relative z-10 !bg-transparent text-transparent caret-slate-900 placeholder:text-transparent selection:bg-sky-200 selection:text-slate-900`}
+        className={`${inputCls} relative z-10 bg-transparent! text-transparent caret-slate-900 placeholder:text-transparent selection:bg-sky-200 selection:text-slate-900`}
         type={type}
         inputMode={inputMode}
         placeholder={'0'.repeat(digitCount)}
