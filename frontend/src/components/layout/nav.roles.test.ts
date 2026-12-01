@@ -154,13 +154,13 @@ describe('urutan sidebar mengikuti urutan grup yang ditetapkan', () => {
 
   it('Admin (model simple) memegang semua izin tetapi tidak melihat menu khusus kasir', () => {
     expect(sidebarFor('all', true, ['Admin'], true)).toEqual([
+      'Migrasi Data',
       'Dashboard',
       'Permintaan Pembelian',
       'Inventory > Stok Barang, Diskon Barang, Retur Barang, Stok Opname, Pergerakan Stok',
       'Data struk penjualan',
       'Keuangan > Laporan Kasir Jaga, Setoran Masuk, Laporan Piutang, Laporan Keuangan',
       'Data Master > Kategori, Supplier, Data Debitur',
-      'Migrasi Data',
       'Pengaturan',
       'Panduan',
     ]);

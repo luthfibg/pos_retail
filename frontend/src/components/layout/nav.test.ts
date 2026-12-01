@@ -94,17 +94,17 @@ describe('sidebar navigation', () => {
   });
 
   it('urutan grup mengikuti alur kerja', () => {
-    const groups = getVisibleNavGroups(() => true, true);
+    const groups = getVisibleNavGroups(() => true, true, undefined, [], true);
     expect(groups.map((group) => group.label)).toEqual([
-      'Dashboard', 'Pembelian', 'Inventory', 'Penjualan', 'Keuangan', 'Data Master', 'Pengaturan',
+      'Migrasi Data', 'Dashboard', 'Pembelian', 'Inventory', 'Penjualan', 'Keuangan', 'Data Master', 'Pengaturan',
     ]);
   });
 
-  it('menempatkan Migrasi Data setelah Data Master dan sebelum Pengaturan', () => {
+  it('menempatkan Migrasi Data di atas Dashboard', () => {
     const groups = getVisibleNavGroups(() => true, true, undefined, [], true);
     const labels = groups.map((group) => group.label);
-    expect(labels.indexOf('Migrasi Data')).toBe(labels.indexOf('Data Master') + 1);
-    expect(labels.indexOf('Migrasi Data')).toBeLessThan(labels.indexOf('Pengaturan'));
+    expect(labels.indexOf('Migrasi Data')).toBe(0);
+    expect(labels.indexOf('Dashboard')).toBe(1);
   });
 
   it('Panduan tampil di akhir sidebar hanya untuk role yang sudah punya panduan', () => {

@@ -6,7 +6,7 @@ Proyek: POS Retail SMK · Seri: Migrasi Data (indeks dari 5 handoff tahap) · Di
 
 Saat sebuah toko klien pindah dari sistem lama, dua hal harus masuk **tanpa** terbaca sebagai transaksi harian: **stok awal** dan **saldo Kas Besar awal**. Tanpa jalur khusus, setiap produk yang dimasukkan dengan stok 0 langsung memicu **PR otomatis** (pemantauan stok), dan PO tidak bisa dibayar karena Kas Besar masih Rp 0.
 
-Seri ini membangun **grup menu "Migrasi Data"**: satu alur bertahap (UI tab-progress seperti halaman Permintaan Pembelian Admin) yang dipakai **sekali** saat implementasi di toko klien. Data diisi per tahap sebagai **draft**, diperiksa di tab **Resume**, lalu diposting **atomik** lewat tombol **Selesaikan Migrasi** yang memerlukan otorisasi Owner. Setelah itu grup menu dikunci dan akhirnya dihapus dengan tombol **Hapus Migrasi** (otorisasi Owner juga).
+Seri ini membangun **grup menu "Migrasi Data"** di posisi paling atas sidebar, sebelum Dashboard: satu alur bertahap (UI tab-progress seperti halaman Permintaan Pembelian Admin) yang dipakai **sekali** saat implementasi di toko klien. Data diisi per tahap sebagai **draft**, diperiksa di tab **Resume**, lalu diposting **atomik** lewat tombol **Selesaikan Migrasi** yang memerlukan otorisasi Owner. Setelah itu grup menu dikunci dan akhirnya dihapus dengan tombol **Hapus Migrasi** (otorisasi Owner juga).
 
 ## 1. Urutan handoff
 

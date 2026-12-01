@@ -21,13 +21,13 @@ export interface NavGroup {
 /**
  * Satu sumber menu, disusun mengikuti alur operasional toko:
  *
- *  1. Dashboard      beranda: ringkasan penjualan, kas, dan stok
- *  2. Pembelian      Permintaan -> pemeriksaan Finance -> otorisasi Owner saat PO
- *  3. Inventory      penerimaan -> produk -> retur -> stok eksisting toko -> transfer/putaway -> stok opname -> pergerakan stok
- *  4. Penjualan      buka kasir jaga -> jual di kasir -> koreksi/cetak ulang struk
- *  5. Keuangan       periksa kasir jaga -> terima setoran -> tagih HRD
- *  6. Data Master    kategori -> supplier -> debitur
- *  7. Migrasi Data   jalur khusus untuk menerima data toko yang sedang berjalan
+ *  1. Migrasi Data   jalur khusus untuk menerima data toko yang sedang berjalan
+ *  2. Dashboard      beranda: ringkasan penjualan, kas, dan stok
+ *  3. Pembelian      Permintaan -> pemeriksaan Finance -> otorisasi Owner saat PO
+ *  4. Inventory      penerimaan -> produk -> retur -> stok eksisting toko -> transfer/putaway -> stok opname -> pergerakan stok
+ *  5. Penjualan      buka kasir jaga -> jual di kasir -> koreksi/cetak ulang struk
+ *  6. Keuangan       periksa kasir jaga -> terima setoran -> tagih HRD
+ *  7. Data Master    kategori -> supplier -> debitur
  *  8. Pengaturan     satu layar untuk semua konfigurasi
  *  9. Panduan        panduan pengguna per role (hanya role yang sudah punya panduan; lihat features/guide)
  *
@@ -35,6 +35,10 @@ export interface NavGroup {
  * Urutan di dalam grup juga mengikuti alur.
  */
 export const NAV_GROUPS: NavGroup[] = [
+  {
+    label: 'Migrasi Data',
+    items: [{ to: '/migration', label: 'Migrasi Data', permission: 'migration.manage' }],
+  },
   {
     label: 'Dashboard',
     items: [{ to: '/dashboard', label: 'Dashboard', permission: 'reports.view' }],
@@ -92,10 +96,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { to: '/suppliers', label: 'Supplier', permission: 'supplier.manage' },
       { to: '/customers', label: 'Data Debitur', permission: 'customer.select' },
     ],
-  },
-  {
-    label: 'Migrasi Data',
-    items: [{ to: '/migration', label: 'Migrasi Data', permission: 'migration.manage' }],
   },
   {
     label: 'Pengaturan',
