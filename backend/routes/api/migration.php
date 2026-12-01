@@ -10,6 +10,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('migration/cash/confirm', [MigrationController::class, 'confirmCash'])->middleware('can:migration.manage');
 
     Route::middleware('can:migration.manage')->group(function () {
+        Route::get('migration/receivable-customers', [MigrationController::class, 'receivableCustomers']);
+        Route::get('migration/receivable-lines', [MigrationController::class, 'receivableLines']);
+        Route::post('migration/receivable-lines', [MigrationController::class, 'storeReceivableLines']);
+        Route::post('migration/receivable-lines/delete', [MigrationController::class, 'deleteReceivableLines']);
+        Route::post('migration/receivable-lines/import-preview', [MigrationController::class, 'previewReceivablesImport']);
+        Route::post('migration/receivable-lines/import', [MigrationController::class, 'importReceivables']);
+        Route::patch('migration/receivable-lines/{line}', [MigrationController::class, 'updateReceivableLine'])->whereNumber('line');
+        Route::delete('migration/receivable-lines/{line}', [MigrationController::class, 'deleteReceivableLine'])->whereNumber('line');
+        Route::get('migration/receivables/summary', [MigrationController::class, 'receivableSummary']);
+        Route::post('migration/receivables/confirm', [MigrationController::class, 'confirmReceivables']);
         Route::get('migration/stock-lines', [MigrationController::class, 'stockLines']);
         Route::post('migration/stock-lines', [MigrationController::class, 'storeStockLines']);
         Route::post('migration/stock-lines/delete', [MigrationController::class, 'deleteStockLines']);

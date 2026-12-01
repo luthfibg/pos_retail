@@ -52,7 +52,7 @@ Test otomatis hanya mencakup **logika murni** (validasi, penyusun payload, aritm
 | `/categories` | Kategori (pohon) | `category.manage` | HANDOFF 6 | ✅ | |
 | `/suppliers` | Supplier | `supplier.manage` | HANDOFF 6 | ✅ | |
 | `/customers` | Data Debitur: daftar aktif/arsip, pendaftaran resmi khusus Admin, detail profil, cetak bukti satu baris tanda tangan, batas kredit, riwayat batas | `customer.select` | 2 | 🟡 | Profil lengkap dan pengarsipan mempertahankan histori transaksi/tagihan. PII hanya dikirim untuk detail Admin; form Kasir tidak tersedia. Tes tidak dijalankan; menunggu verifikasi pengguna |
-| `/migration` | **Migrasi Data**: grup tunggal; tahap Saldo Awal Kas Besar dan Stok Awal scan-first (EAN/GS1), manual/CSV sebagai alternatif, ringkasan, konfirmasi | `migration.manage` + akses toko | Handoff 00 / #1–#3 | 🟡 | GS1 AI (17) mengisi tanggal bila tersedia; tanggal manual tetap didukung. Draft tidak mengubah stok nyata; Enter meneruskan scan → tanggal → qty → simpan. Resume/penyelesaian menunggu Handoff #5; uji klik masih diperlukan |
+| `/migration` | **Migrasi Data**: grup tunggal dengan tahap Saldo Awal Kas Besar, Stok Awal scan-first, Piutang Debitur, dan Resume | `migration.manage` + akses toko | Handoff 00 / #1–#4 | 🟡 | Stok mendukung GS1 AI (17); piutang hanya untuk debitur aktif/terverifikasi. Draft piutang bisa dicari, diedit, dihapus, atau diimpor CSV dengan pratinjau. Resume/penyelesaian menunggu Handoff #5; uji klik masih diperlukan |
 | `/inventory/opening` | Stok Eksisting Toko (Admin) | `inventory.adjust.approve` | 1 | ✅ | Menu tampil bila sebelumnya sudah diaktifkan; pengaturan tampil/sembunyi menu stok dihapus dari Pengaturan |
 | `/inventory/movements` | Riwayat Stok | `inventory.view` | 1 | ✅ | |
 | `/inventory/transfers` | Transfer antar lokasi/posisi: Draft, detail, posting, pembatalan | `stock_transfer.create` | 1 | 🟡 | Menu tampil bila sebelumnya sudah diaktifkan; pengaturan tampil/sembunyi menu stok dihapus dari Pengaturan. Implementasi awal tersedia; katalog posisi rak belum tersedia di API sehingga ID posisi tujuan diisi opsional; menunggu uji klik |
@@ -118,7 +118,7 @@ Test otomatis hanya mencakup **logika murni** (validasi, penyusun payload, aritm
 | Adjustment & Opname | `adjustmentForm` | 4 | 🟡 test dijalankan agent; belum dikonfirmasi pengguna |
 | Transfer stok | `transferForm` | 5 | 🟡 test dijalankan agent; belum dikonfirmasi pengguna |
 | Diskon dan PPN | `discountForm`, `vatForm` (+ 2 test `toWibDate` di `format`) | 12 · 9 | ✅ |
-| Migrasi Data | `migrationCashForm`, `migrationState`, `migrationStockForm`, `parseCsv`, `parseStockBarcode`, `nav`, `nav.roles`, `navIcons`, `guideContent` | 3 + 12 tes logika stok + tes navigasi/panduan terkait | 🟡 typecheck dan 12 tes logika stok lulus; menunggu uji klik |
+| Migrasi Data | `migrationCashForm`, `migrationState`, `migrationStockForm`, `parseCsv`, `parseStockBarcode`, `nav`, `nav.roles`, `navIcons`, `guideContent` | 3 + 12 tes logika stok + tes CSV piutang dan navigasi | 🟡 typecheck dan suite frontend telah lulus; menunggu build akhir dan uji klik |
 
 Pada 30 Nov 2026, `npm run typecheck`, `npm test` (**288 lulus, 43 berkas**) dan `npm run build` lulus sebelum Handoff #3; build memberi peringatan chunk utama >500 kB. Untuk Handoff #3, typecheck, build, dan 12 tes terarah parser CSV/barcode/form stok awal lulus; build tetap memberi peringatan chunk utama 592.94 kB. Komponen React tetap perlu verifikasi manual; Resume dan penyelesaian/penghapusan migrasi menunggu Handoff #4–#5.
 
@@ -158,6 +158,8 @@ Lihat `FRONTEND_REQUESTS.md`. **FR-01** pratinjau penjualan sudah diintegrasikan
 4. Jangan menandai ✅ sebelum pengguna menjalankan test (aturan kerja HANDOFF bagian 8 butir 5, berlaku juga untuk frontend).
 
 ## Riwayat
+
+- **2026-11-30** — **Handoff Migrasi #4 — Piutang Debitur:** halaman `/migration/receivables` menyediakan pencarian debitur terdaftar/non-arsip, draft saldo awal per debitur, edit/hapus massal, impor CSV dengan pratinjau, summary, konfirmasi dan pernyataan tahap kosong. Parser menangani BOM, `;`/`,`, desimal titik, duplikat, dan baris galat. `npm run typecheck`, `npm test` (302/46), dan `npm run build` lulus; build memberi peringatan chunk utama 594.21 kB. Uji klik belum dilakukan.
 
 - **2026-11-30** — **Handoff Migrasi #3 — Stok Awal:** UI scan-first mendukung barcode produk dan GS1 AI (01)/(17), input kedaluwarsa manual, qty total dengan Enter untuk simpan, manual picker, dan impor CSV dengan pratinjau. Scan ulang kombinasi produk/tanggal memperbarui qty baris yang sudah ada. Typecheck, build, dan 12 tes terarah lulus; build memberi peringatan chunk utama 592.94 kB. Uji klik belum dilakukan; Handoff #4–#5 ditahan.
 - **2026-11-30** — **Handoff Migrasi #2 — Saldo Awal Kas Besar:** form draft/konfirmasi/ubah tahap kas memakai input uang lokal dan helper nominal tervalidasi. Status tahap diperbarui otomatis; selesai tidak dapat diedit. Panduan Admin diperbarui. `npm run typecheck`, seluruh `npm test` (288/43), dan build produksi lulus; build memberi peringatan chunk utama >500 kB. Uji klik belum dilakukan; Handoff #3–#5 ditahan.

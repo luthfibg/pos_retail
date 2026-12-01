@@ -219,7 +219,10 @@ export function BillingPage() {
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-md bg-slate-50 p-4">
                 <div>
                   <p className="font-medium">{currentPeriod.data.label}</p>
-                  <p className="mt-1 text-sm text-slate-600">{currentPeriod.data.sales_count} struk kredit · {formatRupiah(currentPeriod.data.sales_total)}</p>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {currentPeriod.data.sales_count} struk kredit · Transaksi {formatRupiah(currentPeriod.data.sales_total)}
+                    {' · '}Saldo awal {formatRupiah(currentPeriod.data.opening_receivables_total)}
+                  </p>
                   <p className="mt-1 text-xs text-slate-500">Tanggal gaji: {currentPeriod.data.scheduled_close_date ? formatDate(currentPeriod.data.scheduled_close_date) : 'Belum ditentukan'}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -265,7 +268,11 @@ export function BillingPage() {
                       {periods.data.data.map((period) => (
                         <button key={period.id} type="button" aria-current={selectedPeriodId === period.id ? 'true' : undefined} onClick={() => setSelectedPeriodId(period.id)} className={`flex w-full flex-wrap items-center justify-between gap-3 py-3 text-left hover:bg-slate-50 ${selectedPeriodId === period.id ? 'bg-slate-50' : ''}`}>
                           <span><span className="block font-medium">{period.label}</span><span className="text-xs text-slate-500">{PERIOD_STATUS_LABEL[period.status]} · {period.sales_count} struk · {formatMonthYear(period.period_month)}</span></span>
-                          <span className="text-right text-sm font-semibold">{formatRupiah(period.sales_total)}{period.invoice_id && <span className="block text-xs font-normal text-slate-500">Invoice #{period.invoice_id}</span>}</span>
+                          <span className="text-right text-sm font-semibold">
+                            <span className="block">Transaksi {formatRupiah(period.sales_total)}</span>
+                            <span className="block text-xs font-normal text-slate-600">Saldo awal {formatRupiah(period.opening_receivables_total)}</span>
+                            {period.invoice_id && <span className="block text-xs font-normal text-slate-500">Invoice #{period.invoice_id}</span>}
+                          </span>
                         </button>
                       ))}
                     </div>
@@ -392,7 +399,7 @@ function PeriodDetail({
         <>
           <div className="flex flex-wrap justify-between gap-2 rounded-md bg-slate-50 p-3 text-sm">
             <span className="font-medium">{period.label} · {PERIOD_STATUS_LABEL[period.status]}<span className="block text-xs font-normal text-slate-500">Bulan periode: {formatMonthYear(period.period_month)}</span></span>
-            <span>{period.sales_count} struk · {formatRupiah(period.sales_total)}</span>
+            <span>{period.sales_count} struk · Transaksi {formatRupiah(period.sales_total)} · Saldo awal {formatRupiah(period.opening_receivables_total)}</span>
           </div>
           {period.status === 'open' && canEdit && (
               <form onSubmit={(event) => { event.preventDefault(); updatePeriod({ id: period.id, label, month, date }); }} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] xl:items-end">
@@ -408,7 +415,7 @@ function PeriodDetail({
                 <div className="sm:col-span-2 xl:col-span-4"><ErrorNotice error={updateError} /></div>
               </form>
             )}
-          {canEdit && ['open', 'closed'].includes(period.status) && period.sales_count === 0 && period.invoice_id === null && (
+          {canEdit && ['open', 'closed'].includes(period.status) && period.sales_count === 0 && period.opening_receivables_total === '0.00' && period.invoice_id === null && (
             <div className="space-y-2">
               <button type="button" onClick={() => setShowCancel(true)} className="rounded-md border border-red-300 px-3 py-2 text-sm text-red-700 hover:bg-red-50">
                 Batalkan periode kosong
@@ -437,9 +444,9 @@ function PeriodDetail({
               <Field label="Ditagihkan kepada">
                 <input className={inputCls} maxLength={150} value={billTo} onChange={(event) => onBillTo(event.target.value)} />
               </Field>
-              <button type="button" disabled={generating || period.sales_count === 0} onClick={() => onGenerate(period.id)} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{generating ? 'Membuat invoice…' : 'Buat invoice'}</button>
+              <button type="button" disabled={generating || (period.sales_count === 0 && period.opening_receivables_total === '0.00')} onClick={() => onGenerate(period.id)} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{generating ? 'Membuat invoice…' : 'Buat invoice'}</button>
               <div className="sm:col-span-2"><ErrorNotice error={generateError} /></div>
-              {period.sales_count === 0 && <p className="text-xs text-slate-500 sm:col-span-2">Periode tanpa struk kredit tidak dapat ditagihkan.</p>}
+              {period.sales_count === 0 && period.opening_receivables_total === '0.00' && <p className="text-xs text-slate-500 sm:col-span-2">Periode tanpa struk kredit atau saldo piutang awal tidak dapat ditagihkan.</p>}
             </div>
           ) : null}
         </>
@@ -457,7 +464,7 @@ function PeriodDetail({
             }}
           >
             <ErrorNotice error={cancelError} />
-            <p className="text-sm text-slate-600">Periode hanya dapat dibatalkan jika belum memiliki struk kredit terposting atau invoice. Jika ini periode aktif, transaksi kredit baru perlu menunggu sampai periode baru dibuka.</p>
+            <p className="text-sm text-slate-600">Periode hanya dapat dibatalkan jika belum memiliki struk kredit, saldo piutang awal, atau invoice. Jika ini periode aktif, transaksi kredit baru perlu menunggu sampai periode baru dibuka.</p>
             <Field label="Alasan pembatalan">
               <input className={inputCls} required minLength={3} maxLength={255} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} autoFocus />
             </Field>
@@ -531,12 +538,20 @@ function InvoiceDetail({
                       <td className="whitespace-nowrap py-2 text-right">{formatRupiah(sale.amount)}</td>
                     </tr>
                   ))}
+                  {customer.opening_receivables.map((opening) => (
+                    <tr key={`opening-${opening.opening_receivable_id}`}>
+                      <td className="py-2 pl-4 pr-3">Saldo piutang awal</td>
+                      <td className="py-2 pr-3">{customer.department ?? '—'}</td>
+                      <td className="whitespace-nowrap py-2 pr-3">{formatDate(opening.cutover_date)}</td>
+                      <td className="whitespace-nowrap py-2 text-right">{formatRupiah(opening.amount)}</td>
+                    </tr>
+                  ))}
                 </tbody>
               ))}
             </table>
           </div>
           <dl className="ml-auto grid max-w-sm grid-cols-2 gap-x-6 gap-y-2 border-t border-slate-200 pt-3 text-sm">
-            <Metric label="Subtotal sebelum PPN" value={formatRupiah(invoice.subtotal)} />
+            <Metric label="Subtotal invoice" value={formatRupiah(invoice.subtotal)} />
             <Metric label={`PPN${invoice.tax_rate ? ` (${invoice.tax_rate}%)` : ''}`} value={formatRupiah(invoice.tax_amount)} />
             <Metric label="Total invoice" value={formatRupiah(invoice.total)} strong />
             <Metric label="Sudah dibayar" value={formatRupiah(invoice.amount_paid)} />
@@ -620,11 +635,19 @@ function InvoicePrint({ invoice, storeName, onDone }: { invoice: Invoice; storeN
                   <td className="text-right">{formatRupiah(sale.amount)}</td>
                 </tr>
               ))}
+              {customer.opening_receivables.map((opening) => (
+                <tr key={`opening-${opening.opening_receivable_id}`}>
+                  <td className="pl-4">Saldo piutang awal</td>
+                  <td>{customer.department ?? '—'}</td>
+                  <td>{formatDate(opening.cutover_date)}</td>
+                  <td className="text-right">{formatRupiah(opening.amount)}</td>
+                </tr>
+              ))}
             </tbody>
           ))}
         </table>
         <dl className="ml-auto mt-4 grid max-w-xs grid-cols-2 gap-2">
-          <dt>Subtotal sebelum PPN</dt><dd className="text-right">{formatRupiah(invoice.subtotal)}</dd>
+          <dt>Subtotal invoice</dt><dd className="text-right">{formatRupiah(invoice.subtotal)}</dd>
           <dt>PPN{invoice.tax_rate ? ` (${invoice.tax_rate}%)` : ''}</dt><dd className="text-right">{formatRupiah(invoice.tax_amount)}</dd>
           <dt className="border-t border-black pt-2 font-bold">Total</dt><dd className="border-t border-black pt-2 text-right font-bold">{formatRupiah(invoice.total)}</dd>
           <dt>Sudah dibayar</dt><dd className="text-right">{formatRupiah(invoice.amount_paid)}</dd>

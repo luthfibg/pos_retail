@@ -2,7 +2,7 @@
 export type Decimal = string;
 
 export type MigrationStatusCode = 'not_started' | 'in_progress' | 'completed' | 'removed';
-export type MigrationStageKey = 'cash' | 'stock' | 'summary';
+export type MigrationStageKey = 'cash' | 'stock' | 'receivables' | 'summary';
 export type MigrationStageState = 'empty' | 'draft' | 'confirmed';
 
 export interface MigrationStage {
@@ -68,6 +68,64 @@ export interface MigrationStockImportPreview {
   valid: boolean;
   rows: Array<MigrationStockImportRow & {
     product: MigrationStockProduct | null;
+    errors: Array<{ field: string; message: string }>;
+  }>;
+  errors: Array<{ line: number; field: string; message: string }>;
+}
+
+export interface MigrationReceivableCustomer {
+  id: number;
+  customer_no: string;
+  name: string;
+  department: string | null;
+}
+
+export interface MigrationReceivableLine {
+  id: number;
+  customer_id: number | null;
+  is_new_customer: boolean;
+  customer_no: string;
+  ktp_no: string | null;
+  name: string;
+  phone: string | null;
+  address: string | null;
+  domicile: string | null;
+  company_name: string | null;
+  position: string | null;
+  department: string | null;
+  employment_type: CustomerInput['employment_type'] | null;
+  employment_start_date: string | null;
+  hrd_name: string | null;
+  hrd_phone: string | null;
+  supervisor_name: string | null;
+  supervisor_phone: string | null;
+  amount: Decimal;
+  created_at: string;
+}
+
+export type MigrationReceivableDraftInput =
+  | { customer_id: number; amount: string }
+  | (CustomerInput & { amount: string });
+
+export interface MigrationReceivableSummary {
+  line_count: number;
+  total: Decimal;
+}
+
+export interface MigrationReceivableImportRow extends CustomerInput {
+  line: number;
+  amount: Decimal;
+}
+
+export interface MigrationReceivableImportPreview {
+  valid: boolean;
+  rows: Array<{
+    line: number;
+    customer_no: string;
+    profile: CustomerInput;
+    amount: Decimal;
+    customer: MigrationReceivableCustomer | null;
+    is_new_customer: boolean;
     errors: Array<{ field: string; message: string }>;
   }>;
   errors: Array<{ line: number; field: string; message: string }>;
@@ -325,6 +383,8 @@ export interface BillingPeriodCustomer {
   department: string | null;
   sales_count: number;
   total: Decimal;
+  sales_total: Decimal;
+  opening_receivables_total: Decimal;
 }
 
 export interface BillingPeriod {
@@ -337,6 +397,7 @@ export interface BillingPeriod {
   closed_at: string | null;
   sales_count: number;
   sales_total: Decimal;
+  opening_receivables_total: Decimal;
   invoice_id: number | null;
   customers?: BillingPeriodCustomer[];
 }
@@ -368,6 +429,12 @@ export interface InvoiceCustomer {
   department: string | null;
   subtotal: Decimal;
   sales: Array<{ sale_id: number; doc_number: string; posted_at: string; amount: Decimal }>;
+  opening_receivables_total: Decimal;
+  opening_receivables: Array<{
+    opening_receivable_id: number;
+    amount: Decimal;
+    cutover_date: string;
+  }>;
 }
 
 export interface InvoicePayment {
@@ -401,6 +468,7 @@ export interface AnnualReceivableReportCustomer {
   name: string;
   department: string | null;
   sales_count: number;
+  opening_balance: Decimal;
   billed: Decimal;
   paid: Decimal;
   outstanding: Decimal;
@@ -415,6 +483,7 @@ export interface AnnualReceivableReport {
   print_enabled: boolean;
   totals: {
     billed: Decimal;
+    opening_balance: Decimal;
     paid: Decimal;
     outstanding: Decimal;
     customers: number;

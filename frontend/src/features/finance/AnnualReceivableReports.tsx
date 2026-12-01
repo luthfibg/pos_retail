@@ -80,7 +80,8 @@ export function AnnualReceivableReports() {
 function AnnualReportSummary({ report }: { report: AnnualReceivableReport }) {
   return (
     <div className="space-y-4">
-      <dl className="grid gap-3 sm:grid-cols-3">
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Metric label="Saldo piutang awal" value={formatRupiah(report.totals.opening_balance)} />
         <Metric label="Total tagihan" value={formatRupiah(report.totals.billed)} />
         <Metric label="Sudah dibayar" value={formatRupiah(report.totals.paid)} />
         <Metric label="Sisa piutang" value={formatRupiah(report.totals.outstanding)} />
@@ -92,6 +93,7 @@ function AnnualReportSummary({ report }: { report: AnnualReceivableReport }) {
               <th className="py-2 pr-3">Debitur</th>
               <th className="py-2 pr-3">Divisi/Bagian</th>
               <th className="py-2 pr-3 text-right">Transaksi</th>
+              <th className="py-2 pr-3 text-right">Saldo awal</th>
               <th className="py-2 pr-3 text-right">Tagihan</th>
               <th className="py-2 pr-3 text-right">Dibayar</th>
               <th className="py-2 text-right">Sisa</th>
@@ -106,18 +108,20 @@ function AnnualReportSummary({ report }: { report: AnnualReceivableReport }) {
                 </td>
                 <td className="py-2 pr-3">{customer.department ?? '—'}</td>
                 <td className="py-2 pr-3 text-right">{customer.sales_count}</td>
+                <td className="whitespace-nowrap py-2 pr-3 text-right">{formatRupiah(customer.opening_balance)}</td>
                 <td className="whitespace-nowrap py-2 pr-3 text-right">{formatRupiah(customer.billed)}</td>
                 <td className="whitespace-nowrap py-2 pr-3 text-right">{formatRupiah(customer.paid)}</td>
                 <td className="whitespace-nowrap py-2 text-right font-medium">{formatRupiah(customer.outstanding)}</td>
               </tr>
             ))}
             {report.customers.length === 0 && (
-              <tr><td colSpan={6} className="py-4 text-center text-slate-500">—</td></tr>
+              <tr><td colSpan={7} className="py-4 text-center text-slate-500">—</td></tr>
             )}
           </tbody>
           <tfoot className="border-t border-slate-300 font-semibold">
             <tr>
               <td className="py-2 pr-3" colSpan={3}>Total</td>
+              <td className="whitespace-nowrap py-2 pr-3 text-right">{formatRupiah(report.totals.opening_balance)}</td>
               <td className="whitespace-nowrap py-2 pr-3 text-right">{formatRupiah(report.totals.billed)}</td>
               <td className="whitespace-nowrap py-2 pr-3 text-right">{formatRupiah(report.totals.paid)}</td>
               <td className="whitespace-nowrap py-2 text-right">{formatRupiah(report.totals.outstanding)}</td>

@@ -34,6 +34,7 @@ class SaleService
         private NumberSequence $sequences,
         private AuditLogger $audit,
         private ReauthService $reauth,
+        private ReceivableAllocationService $receivables,
     ) {}
 
     /**
@@ -94,7 +95,7 @@ class SaleService
         $calculated = $this->calculateLines($storeId, $data['items']);
         $credit = null;
         if ($isCredit) {
-            $creditState = $this->creditState($customer, $calculated['total']);
+            $creditState = $this->creditState($customer, $calculated['total'], $storeId);
             $credit = [
                 'customer_id' => $customer->id,
                 'remaining_before' => Decimal::moneyString($creditState['remaining_before']),
@@ -278,7 +279,7 @@ class SaleService
         $tendered = null;
         $overLimit = false;
         if ($isCredit) {
-            $overLimit = $this->checkCreditLimit($customer, $total, $approver, $data['credit_exception']['note'] ?? null);
+            $overLimit = $this->checkCreditLimit($customer, $total, $approver, $data['credit_exception']['note'] ?? null, $storeId);
         } else {
             $tendered = Decimal::money($data['amount_tendered'] ?? 0);
             if ($tendered < $total) {
@@ -495,7 +496,7 @@ class SaleService
     }
 
     /** @return array{remaining_before: int, remaining_after: int, exceeds: bool} */
-    private function creditState(object $customer, int $total): array
+    private function creditState(object $customer, int $total, int $storeId): array
     {
         $limit = DB::table('customer_credit_limits')->where('customer_id', $customer->id)
             ->orderByDesc('effective_from')->orderByDesc('id')->value('limit_amount');
@@ -506,7 +507,9 @@ class SaleService
 
         $used = DB::table('sales')->where('customer_id', $customer->id)->where('payment_mode', 'payroll_credit')
             ->whereNull('billing_period_id')->sum('total');
-        $remainingBefore = max(0, Decimal::money((string) $limit) - Decimal::money((string) $used));
+        $invoiceOutstanding = $this->receivables->outstandingByCustomer($storeId, [(int) $customer->id]);
+        $usedUnits = Decimal::money((string) $used) + ($invoiceOutstanding[(int) $customer->id] ?? 0);
+        $remainingBefore = max(0, Decimal::money((string) $limit) - $usedUnits);
         $exceeds = $total > $remainingBefore;
 
         return [
@@ -517,9 +520,9 @@ class SaleService
     }
 
     /** Mengembalikan true bila melebihi batas DAN pengecualian sah; melempar bila melebihi tanpa pengecualian. */
-    private function checkCreditLimit(object $customer, int $total, ?User $approver, ?string $note): bool
+    private function checkCreditLimit(object $customer, int $total, ?User $approver, ?string $note, int $storeId): bool
     {
-        $creditState = $this->creditState($customer, $total);
+        $creditState = $this->creditState($customer, $total, $storeId);
         $remaining = $creditState['remaining_before'];
 
         if (! $creditState['exceeds']) {

@@ -149,7 +149,7 @@ Hak akses UI menggunakan permission dan tidak bergantung pada nama role sehingga
 
 ### Migrasi Data — Handoff 00 / Handoff #1
 
-Fondasi backend/frontend tersedia sebagai jalur fitur terpisah dari tahapan Paket 1: status migrasi per toko, izin dan menu tunggal, status/start API, audit awal, penangguhan PR otomatis selama migrasi, serta tab Saldo Awal, Stok Awal, dan Resume. Migration tambahan membackfill permission Admin/Owner pada toko existing saat `php artisan migrate`, jadi tidak perlu seeder manual. Handoff #1 menyediakan kerangka, #2 mengimplementasikan tahap saldo Kas Besar, dan #3 menyelesaikan draft stok awal manual/CSV beserta konfirmasi dan helper posting. Resume dan penyelesaian/penghapusan migrasi belum termasuk; keputusan piutang dari Handoff #4 belum diterapkan.
+Fondasi backend/frontend tersedia sebagai jalur fitur terpisah dari tahapan Paket 1: status migrasi per toko, izin dan menu tunggal, status/start API, audit awal, penangguhan PR otomatis selama migrasi, serta tab Saldo Awal, Stok Awal, Piutang Debitur, dan Resume. Handoff #1 menyediakan kerangka, #2 tahap saldo Kas Besar, #3 draft stok awal, dan #4 draft saldo piutang per debitur. Penyelesaian/penghapusan migrasi tetap menunggu Handoff #5.
 
 ### Migrasi Data — Handoff #2: Saldo Awal Kas Besar
 
@@ -162,6 +162,12 @@ Validasi: `MigrationCashTest` 8/68, `FinancialTest` 5/46, `MigrationFoundationTe
 Admin dapat menyusun draft stok awal terutama dengan scanner, dengan pencarian manual dan CSV sebagai alternatif. GS1 AI (01) mengenali GTIN dan AI (17) mengisi tanggal kedaluwarsa; bila tidak ada tanggal dalam barcode, pengguna mengisinya manual untuk produk yang mewajibkan. `Enter` melanjutkan langkah scan/tanggal/qty/simpan. Impor menyediakan pratinjau dan validasi nomor baris; bila ada galat, tidak ada baris berkas yang disimpan. Perubahan draft setelah konfirmasi membuka kembali tahap. Migration 000103 telah diterapkan. `MigrationStockService::postStock()` memvalidasi ulang dan memanggil jalur `InventoryService::openingBalance()` per maksimal 200 baris, untuk dipakai saat Handoff #5.
 
 Validasi: `MigrationStockTest` 10/101, Pint terkait, `npm run typecheck`, build, dan 12 tes frontend terarah lulus. Build memberi peringatan chunk utama 592.94 kB. Uji klik browser belum dilakukan; Handoff #4–#5 tetap di luar cakupan.
+
+### Migrasi Data — Handoff #4: Piutang Debitur (implementasi)
+
+Keputusan pengguna: hanya debitur aktif/terverifikasi dan belum diarsipkan yang dapat dipilih atau diimpor; laporan tahunan menempatkan saldo pada tahun periode invoice, bukan tahun cutover. Implementasi menambah draft per debitur, pencarian debitur aktif, impor CSV dengan pratinjau, konfirmasi, helper posting tertunda untuk Handoff #5, alokasi pembayaran/batas kredit, invoice saldo-awal-saja, dan rincian saldo pada laporan tahunan.
+
+Validasi: backend terarah `MigrationReceivablesTest`, `BillingTest`, dan `MigrationFoundationTest` lulus (28 test/411 assertions); Pint file service/controller/test terkait lulus dan `BillingService.php` lolos `php -l`. Frontend `npm run typecheck`, `npm test` (302/46), dan `npm run build` lulus; build memberi peringatan chunk utama 594.21 kB. Uji klik browser belum dilakukan; helper `postReceivables()` menunggu integrasi penyelesaian pada Handoff #5.
 
 ---
 

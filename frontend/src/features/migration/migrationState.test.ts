@@ -13,9 +13,12 @@ describe('migration stage navigation', () => {
     const stages: MigrationStage[] = [
       { key: 'cash', label: 'Saldo Awal', state: 'confirmed' },
       { key: 'stock', label: 'Stok Awal', state: 'draft' },
+      { key: 'receivables', label: 'Piutang Debitur', state: 'empty' },
       { key: 'summary', label: 'Resume', state: 'empty' },
     ];
     expect(firstIncompleteMigrationPath(stages)).toBe('/migration/stock');
+    expect(firstIncompleteMigrationPath(stages.map((stage) => stage.key === 'stock' ? { ...stage, state: 'confirmed' } : stage)))
+      .toBe('/migration/receivables');
     expect(firstIncompleteMigrationPath(stages.map((stage) => ({ ...stage, state: 'confirmed' }))))
       .toBe('/migration/summary');
   });

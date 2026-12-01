@@ -980,9 +980,9 @@ Kasir dapat melihat PR otomatis dan meneruskannya (`POST /api/purchase-requisiti
 
 Sinkronisasi dipanggil atomik dari stok awal, penjualan/void, penerimaan barang, adjustment/opname, retur supplier/pengganti, serta perubahan produk dan pengaturan. Validasi sebelumnya mencakup 122 test/1.158 assertions pada rangkaian pembelian dan stok. Validasi fitur tunda PR: `PurchaseRequisitionTest` dan `StockMonitoringTest` lulus 18 test/188 assertions; Pint lulus untuk file PHP terkait.
 
-## 18. Migrasi Data (Handoff 00 / Handoff #1–#3) 🟡
+## 18. Migrasi Data (Handoff 00 / Handoff #1–#4) 🟡
 
-Status migrasi dicatat satu baris per toko pada `data_migrations`; belum ada baris berarti `not_started`. Status yang tersimpan adalah `in_progress`, `completed`, atau `removed`. Tahap menyediakan tiga slot (`cash`, `stock`, `summary`); saldo kas dan draft stok awal tersedia. Resume, penyelesaian, dan penghapusan menunggu handoff berikutnya.
+Status migrasi dicatat satu baris per toko pada `data_migrations`; belum ada baris berarti `not_started`. Status yang tersimpan adalah `in_progress`, `completed`, atau `removed`. Tahap menyediakan empat slot (`cash`, `stock`, `receivables`, `summary`); saldo kas, draft stok awal, dan draft piutang debitur tersedia. Penyelesaian dan penghapusan menunggu Handoff #5.
 
 | Method | Path | Izin | Fungsi |
 |---|---|---|---|
@@ -993,6 +993,11 @@ Status migrasi dicatat satu baris per toko pada `data_migrations`; belum ada bar
 | GET/POST/PATCH/DELETE | `/api/migration/stock-lines` | `migration.manage` | Melihat, mengelola, dan menghapus baris draft stok awal |
 | POST | `/api/migration/stock-lines/import-preview`, `/api/migration/stock-lines/import` | `migration.manage` | Pratinjau dan impor CSV (maks. 2.000 baris; impor atomik) |
 | GET/POST | `/api/migration/stock/summary`, `/api/migration/stock/confirm` | `migration.manage` | Ringkasan dan konfirmasi tahap stok |
+| GET | `/api/migration/receivable-customers?q=` | `migration.manage` | Cari debitur aktif dan belum diarsipkan dalam toko |
+| GET/POST/PATCH/DELETE | `/api/migration/receivable-lines` | `migration.manage` | Lihat, tambah, ubah, dan hapus draft saldo piutang |
+| POST | `/api/migration/receivable-lines/delete` | `migration.manage` | Hapus banyak draft berdasarkan ID |
+| POST | `/api/migration/receivable-lines/import-preview`, `/api/migration/receivable-lines/import` | `migration.manage` | Pratinjau dan impor CSV (maks. 2.000 baris; impor atomik) |
+| GET/POST | `/api/migration/receivables/summary`, `/api/migration/receivables/confirm` | `migration.manage` | Ringkasan dan konfirmasi tahap piutang |
 
 `migration.manage` tersedia pada Admin; `migration.authorize` masuk katalog izin Owner untuk tahap otorisasi berikutnya. Mulai migrasi mencatat audit `migration.start`. `MigrationService::assertInProgress()` dan `assertWritable()` tersedia sebagai guard untuk tahap berikutnya, tetapi belum dipasang ke endpoint tulis bisnis pada fondasi #1. Sinkronisasi PR otomatis melewati toko berstatus `in_progress`.
 
@@ -1013,6 +1018,14 @@ Migration `2026_11_30_000103_create_data_migration_stock_lines_table` telah dite
 `MigrationStockService::postStock()` memvalidasi ulang dan memanggil `InventoryService::openingBalance()` per potongan maksimal 200 baris di dalam transaksi pemanggil. Posting tetap tertahan selama status migrasi `in_progress`, sehingga tidak memicu sinkronisasi PR otomatis. Nilai ringkasan untuk HPP baris kosong dihitung sebelum posting menggunakan `products.unit_cost`. Sesuai perilaku jalur stok awal yang ada, `openingBalance()` membuat batch internal (kode batch tidak dikirim), pergerakan, serta saldo di lokasi lantai toko aktif; HPP baris kosong diteruskan sebagai `null` dan tidak memperbarui HPP produk. Tanggal kedaluwarsa lampau ditolak, mengikuti Goods Receipt.
 
 Validasi: `MigrationStockTest` 10/101 dan Pint file terkait lulus; migration 000103 diterapkan. Handoff #4–#5 belum dikerjakan.
+
+### Piutang Debitur (Handoff #4) 🟡
+
+Migration `2026_11_30_000104_create_data_migration_receivables` menambah draft per debitur, konfirmasi tahap, saldo permanen saat posting Handoff #5, dan relasi saldo awal ke invoice terpisah dari sale lines. `MigrationReceivableService` menyediakan pencarian khusus debitur `status=active` dan belum diarsipkan, CRUD, pratinjau/impor atomik, summary, konfirmasi, audit, serta `postReceivables()` yang memvalidasi ulang dan menolak posting ganda. Belum terhubung ke endpoint penyelesaian migrasi.
+
+Billing mengikat saldo ke periode eligible pertama setelah cutover; saldo awal tidak dikenai pajak ulang dan dapat membentuk invoice tanpa sales. Periode, invoice, laporan tahunan, alokasi pembayaran prorata, dan sisa batas kredit kini memperhitungkan saldo tanpa mengubah `sales_count`. Tahun laporan mengikuti `billing_periods.period_month`.
+
+Validasi: `MigrationReceivablesTest`, `BillingTest`, dan `MigrationFoundationTest` 28/411 lulus; Pint file service/controller/test terkait lulus dan `BillingService.php` lolos `php -l`. UAT browser dan integrasi `postReceivables()` pada Handoff #5 masih terbuka.
 
 ## Perubahan lain yang memengaruhi frontend
 - `routes/api.php` kini memuat `routes/api/inventory.php`, `routes/api/customers.php`, `routes/api/pos.php`, `routes/api/billing.php`, `routes/api/reports.php`; URL lama tidak berubah.

@@ -25,7 +25,11 @@ class BillingService
 
     private const ANNUAL_REPORT_SETTING = 'receivable_annual_report_print_on';
 
-    public function __construct(private AuditLogger $audit, private NumberSequence $sequences) {}
+    public function __construct(
+        private AuditLogger $audit,
+        private NumberSequence $sequences,
+        private ReceivableAllocationService $allocations,
+    ) {}
 
     // ------------------------------------------------------------------ periode
 
@@ -145,13 +149,25 @@ class BillingService
                 ->whereNull('billing_period_id')->where('posted_at', '<=', $now)
                 ->update(['billing_period_id' => $id]);
 
+            $cutoverDate = Carbon::parse($now, 'UTC')->setTimezone('Asia/Jakarta')->toDateString();
+            $openingReceivablesBound = DB::table('customer_opening_receivables')
+                ->where('store_id', $storeId)
+                ->whereNull('billing_period_id')
+                ->where('cutover_date', '<=', $cutoverDate)
+                ->update(['billing_period_id' => $id]);
+
             DB::table('billing_periods')->where('id', $id)->update(['status' => 'closed', 'closed_at' => $now, 'closed_by' => $actor->id]);
 
             $nextMonth = Carbon::parse($p->period_month, 'Asia/Jakarta')->startOfMonth()->addMonthNoOverflow();
             $nextId = $this->insertOpenPeriod($storeId, $now, null, null, $nextMonth);
 
             $this->audit->log('billing_period.close', 'billing_period', $id,
-                before: ['status' => 'open'], after: ['status' => 'closed', 'sales_bound' => $bound, 'next_period_id' => $nextId],
+                before: ['status' => 'open'], after: [
+                    'status' => 'closed',
+                    'sales_bound' => $bound,
+                    'opening_receivables_bound' => $openingReceivablesBound,
+                    'next_period_id' => $nextId,
+                ],
                 storeId: $storeId, actorId: $actor->id);
         });
 
@@ -179,15 +195,23 @@ class BillingService
                 ->where('billing_period_id', $id)
                 ->where('payment_mode', 'payroll_credit')
                 ->exists();
+            $hasOpeningReceivables = DB::table('customer_opening_receivables')
+                ->where('store_id', $storeId)
+                ->where('billing_period_id', $id)
+                ->exists();
+            $hasUnboundOpeningReceivables = $period->status === 'open' && DB::table('customer_opening_receivables')
+                ->where('store_id', $storeId)
+                ->whereNull('billing_period_id')
+                ->exists();
             $hasUnboundSales = $period->status === 'open' && DB::table('sales')
                 ->where('store_id', $storeId)
                 ->whereNull('billing_period_id')
                 ->where('payment_mode', 'payroll_credit')
                 ->exists();
 
-            if ($hasInvoice || $hasBoundSales || $hasUnboundSales) {
+            if ($hasInvoice || $hasBoundSales || $hasUnboundSales || $hasOpeningReceivables || $hasUnboundOpeningReceivables) {
                 throw ValidationException::withMessages([
-                    'status' => ['Periode hanya dapat dibatalkan jika belum memiliki invoice atau struk kredit terposting.'],
+                    'status' => ['Periode hanya dapat dibatalkan jika belum memiliki invoice, struk kredit, atau saldo piutang awal.'],
                 ]);
             }
 
@@ -236,8 +260,15 @@ class BillingService
                 ->orderBy('customer_id')->orderBy('id')->lockForUpdate()
                 ->get(['id', 'customer_id', 'tax_rate_snapshot', 'tax_amount', 'total']);
 
-            if ($sales->isEmpty()) {
-                throw ValidationException::withMessages(['status' => ['Tidak ada struk kredit pada periode ini.']]);
+            $openingReceivables = DB::table('customer_opening_receivables')
+                ->where('store_id', $storeId)
+                ->where('billing_period_id', $periodId)
+                ->orderBy('customer_id')->orderBy('id')
+                ->lockForUpdate()
+                ->get(['id', 'customer_id', 'amount']);
+
+            if ($sales->isEmpty() && $openingReceivables->isEmpty()) {
+                throw ValidationException::withMessages(['status' => ['Tidak ada struk kredit atau saldo piutang awal pada periode ini.']]);
             }
 
             $subtotal = 0;
@@ -260,6 +291,11 @@ class BillingService
                     'sale_id' => $s->id,
                     'amount' => Decimal::moneyString($saleTotal - $saleTax),
                 ];
+            }
+            foreach ($openingReceivables as $openingReceivable) {
+                $amount = Decimal::money((string) $openingReceivable->amount);
+                $subtotal += $amount;
+                $total += $amount;
             }
 
             $rate = count($rateSnapshots) === 1 && ! array_key_exists('none', $rateSnapshots)
@@ -288,14 +324,38 @@ class BillingService
             }
             unset($row);
             foreach (array_chunk($rows, 200) as $chunk) {
-                DB::table('receivable_invoice_lines')->insert($chunk);
+                if ($chunk !== []) {
+                    DB::table('receivable_invoice_lines')->insert($chunk);
+                }
             }
 
-            DB::table('sales')->whereIn('id', $sales->pluck('id')->all())->update(['invoice_id' => $invoiceId, 'billing_status' => 'invoiced']);
+            if ($openingReceivables->isNotEmpty()) {
+                $openingRows = $openingReceivables->map(static fn (object $line): array => [
+                    'invoice_id' => $invoiceId,
+                    'customer_id' => (int) $line->customer_id,
+                    'opening_receivable_id' => (int) $line->id,
+                    'amount' => Decimal::moneyString(Decimal::money((string) $line->amount)),
+                ])->all();
+                foreach (array_chunk($openingRows, 200) as $chunk) {
+                    DB::table('receivable_invoice_opening_lines')->insert($chunk);
+                }
+            }
+
+            if ($sales->isNotEmpty()) {
+                DB::table('sales')->whereIn('id', $sales->pluck('id')->all())->update(['invoice_id' => $invoiceId, 'billing_status' => 'invoiced']);
+            }
             DB::table('billing_periods')->where('id', $periodId)->update(['status' => 'invoiced']);
 
             $this->audit->log('invoice.generate', 'receivable_invoice', $invoiceId,
-                after: ['document_no' => $docNo, 'period_id' => $periodId, 'lines' => count($rows), 'subtotal' => Decimal::moneyString($subtotal), 'tax' => Decimal::moneyString($tax), 'total' => Decimal::moneyString($total)],
+                after: [
+                    'document_no' => $docNo,
+                    'period_id' => $periodId,
+                    'lines' => count($rows),
+                    'opening_receivable_lines' => $openingReceivables->count(),
+                    'subtotal' => Decimal::moneyString($subtotal),
+                    'tax' => Decimal::moneyString($tax),
+                    'total' => Decimal::moneyString($total),
+                ],
                 storeId: $storeId, actorId: $actor->id);
 
             return $invoiceId;
@@ -410,6 +470,17 @@ class BillingService
             ->unique()
             ->values()
             ->all();
+        $openingYears = DB::table('customer_opening_receivables as r')
+            ->join('billing_periods as p', 'p.id', '=', 'r.billing_period_id')
+            ->where('r.store_id', $storeId)
+            ->whereYear('p.period_month', '>=', 2000)
+            ->whereYear('p.period_month', '<=', $currentYear)
+            ->distinct()
+            ->selectRaw('YEAR(p.period_month) as year')
+            ->pluck('year')
+            ->map(fn ($year) => (int) $year)
+            ->all();
+        $years = array_values(array_unique([...$years, ...$openingYears]));
 
         if (! in_array($currentYear, $years, true)) {
             $years[] = $currentYear;
@@ -464,8 +535,33 @@ class BillingService
                 'department' => $sale->department,
                 'sales_count' => (int) $sale->sales_count,
                 'billed_units' => Decimal::money((string) $sale->billed),
+                'opening_balance_units' => 0,
                 'paid_units' => 0,
             ];
+        }
+
+        $openingReceivables = DB::table('customer_opening_receivables as r')
+            ->join('billing_periods as p', 'p.id', '=', 'r.billing_period_id')
+            ->join('customers as c', 'c.id', '=', 'r.customer_id')
+            ->where('r.store_id', $storeId)
+            ->whereBetween('p.period_month', [$year.'-01-01', $periodEnd])
+            ->orderBy('c.name')
+            ->get(['r.customer_id', 'r.amount', 'c.customer_no', 'c.name', 'c.department']);
+        foreach ($openingReceivables as $opening) {
+            $customerId = (int) $opening->customer_id;
+            $customers[$customerId] ??= [
+                'customer_id' => $customerId,
+                'customer_no' => $opening->customer_no,
+                'name' => $opening->name,
+                'department' => $opening->department,
+                'sales_count' => 0,
+                'billed_units' => 0,
+                'opening_balance_units' => 0,
+                'paid_units' => 0,
+            ];
+            $amount = Decimal::money((string) $opening->amount);
+            $customers[$customerId]['opening_balance_units'] += $amount;
+            $customers[$customerId]['billed_units'] += $amount;
         }
 
         $invoices = DB::table('receivable_invoices as i')
@@ -494,6 +590,7 @@ class BillingService
                         'department' => $line->department,
                         'sales_count' => 0,
                         'billed_units' => 0,
+                        'opening_balance_units' => 0,
                         'paid_units' => 0,
                     ];
                 }
@@ -512,24 +609,22 @@ class BillingService
                 ->pluck('paid', 'invoice_id')
                 ->all();
         }
+        $grossByInvoice = $this->allocations->grossByInvoice($storeId, $invoiceIds);
 
         foreach ($invoices as $invoice) {
             $weights = $linesByInvoice[$invoice->id] ?? [];
-            if ($weights === []) {
+            $grossWeights = $grossByInvoice[(int) $invoice->id] ?? [];
+            if ($weights === [] && $grossWeights === []) {
                 continue;
             }
 
             $taxUnits = Decimal::money((string) $invoice->total) - Decimal::money((string) $invoice->subtotal);
-            $taxAllocation = $this->allocateProportionally($taxUnits, $weights);
+            $taxAllocation = $this->allocations->allocateProportionally($taxUnits, $weights);
             foreach ($taxAllocation as $customerId => $allocated) {
                 $customers[$customerId]['billed_units'] += $allocated;
             }
 
-            $grossWeights = [];
-            foreach ($weights as $customerId => $principal) {
-                $grossWeights[$customerId] = $principal + ($taxAllocation[$customerId] ?? 0);
-            }
-            $paidAllocation = $this->allocateProportionally(
+            $paidAllocation = $this->allocations->allocateProportionally(
                 min(
                     Decimal::money((string) ($paymentsByInvoice[$invoice->id] ?? '0.00')),
                     array_sum($grossWeights),
@@ -549,6 +644,7 @@ class BillingService
                 'department' => $customer['department'],
                 'sales_count' => $customer['sales_count'],
                 'billed' => Decimal::moneyString($customer['billed_units']),
+                'opening_balance' => Decimal::moneyString($customer['opening_balance_units']),
                 'paid' => Decimal::moneyString($customer['paid_units']),
                 'outstanding' => Decimal::moneyString($customer['billed_units'] - $customer['paid_units']),
             ];
@@ -568,6 +664,7 @@ class BillingService
             'print_enabled' => $this->annualReportPrintEnabled($year, $currentYear, $printOn, $timezone),
             'totals' => [
                 'billed' => Decimal::moneyString($billedTotal),
+                'opening_balance' => Decimal::moneyString(array_sum(array_column($customers, 'opening_balance_units'))),
                 'paid' => Decimal::moneyString($paidTotal),
                 'outstanding' => Decimal::moneyString($billedTotal - $paidTotal),
                 'customers' => count($customerRows),
@@ -657,15 +754,55 @@ class BillingService
         $groups = [];
         foreach ($lines as $l) {
             $g = &$groups[$l->customer_id];
-            $g ??= ['customer_id' => (int) $l->customer_id, 'customer_no' => $l->customer_no, 'name' => $l->name, 'department' => $l->department, 'subtotal_units' => 0, 'sales' => []];
+            $g ??= [
+                'customer_id' => (int) $l->customer_id,
+                'customer_no' => $l->customer_no,
+                'name' => $l->name,
+                'department' => $l->department,
+                'subtotal_units' => 0,
+                'opening_receivables_units' => 0,
+                'sales' => [],
+                'opening_receivables' => [],
+            ];
             $g['subtotal_units'] += Decimal::money((string) $l->amount);
             $g['sales'][] = ['sale_id' => (int) $l->sale_id, 'doc_number' => $l->doc_number, 'posted_at' => $l->posted_at, 'amount' => $l->amount];
             unset($g);
         }
 
+        $openingLines = DB::table('receivable_invoice_opening_lines as l')
+            ->join('customers as c', 'c.id', '=', 'l.customer_id')
+            ->join('customer_opening_receivables as r', 'r.id', '=', 'l.opening_receivable_id')
+            ->where('l.invoice_id', $id)
+            ->orderBy('c.name')
+            ->orderBy('l.id')
+            ->get(['l.customer_id', 'l.amount', 'r.id as opening_receivable_id', 'r.cutover_date', 'c.customer_no', 'c.name', 'c.department']);
+        foreach ($openingLines as $line) {
+            $g = &$groups[$line->customer_id];
+            $g ??= [
+                'customer_id' => (int) $line->customer_id,
+                'customer_no' => $line->customer_no,
+                'name' => $line->name,
+                'department' => $line->department,
+                'subtotal_units' => 0,
+                'opening_receivables_units' => 0,
+                'sales' => [],
+                'opening_receivables' => [],
+            ];
+            $amount = Decimal::money((string) $line->amount);
+            $g['subtotal_units'] += $amount;
+            $g['opening_receivables_units'] += $amount;
+            $g['opening_receivables'][] = [
+                'opening_receivable_id' => (int) $line->opening_receivable_id,
+                'amount' => Decimal::moneyString($amount),
+                'cutover_date' => $line->cutover_date,
+            ];
+            unset($g);
+        }
+
         $out['customers'] = array_values(array_map(function ($g) {
             $g['subtotal'] = Decimal::moneyString($g['subtotal_units']);
-            unset($g['subtotal_units']);
+            $g['opening_receivables_total'] = Decimal::moneyString($g['opening_receivables_units']);
+            unset($g['subtotal_units'], $g['opening_receivables_units']);
 
             return $g;
         }, $groups));
@@ -681,69 +818,6 @@ class BillingService
     }
 
     // ------------------------------------------------------------------ internal
-
-    /** @param array<int, int> $weights
-     * @return array<int, int>
-     */
-    private function allocateProportionally(int $amount, array $weights): array
-    {
-        $weightTotal = array_sum($weights);
-        if ($weightTotal <= 0 || $weights === []) {
-            return [];
-        }
-
-        $allocation = [];
-        $remainders = [];
-        $allocatedTotal = 0;
-        foreach ($weights as $key => $weight) {
-            [$allocated, $remainder] = $this->multiplyDivideRemainder($amount, $weight, $weightTotal);
-            $allocation[$key] = $allocated;
-            $allocatedTotal += $allocated;
-            $remainders[] = ['key' => $key, 'remainder' => $remainder];
-        }
-
-        usort($remainders, static fn (array $a, array $b) => $b['remainder'] <=> $a['remainder'] ?: $a['key'] <=> $b['key']);
-        $remaining = $amount - $allocatedTotal;
-        for ($index = 0; $index < $remaining; $index++) {
-            $allocation[$remainders[$index]['key']]++;
-        }
-
-        return $allocation;
-    }
-
-    /** @return array{int, int} Quotient and remainder without overflowing the intermediate product. */
-    private function multiplyDivideRemainder(int $amount, int $weight, int $weightTotal): array
-    {
-        $bits = [];
-        for ($remaining = $weight; $remaining > 0; $remaining = intdiv($remaining, 2)) {
-            $bits[] = $remaining % 2;
-        }
-
-        $quotient = 0;
-        $remainder = 0;
-        foreach (array_reverse($bits) as $bit) {
-            if ($remainder >= $weightTotal - $remainder) {
-                $remainder -= $weightTotal - $remainder;
-                $quotient = $quotient * 2 + 1;
-            } else {
-                $remainder *= 2;
-                $quotient *= 2;
-            }
-
-            if ($bit === 1) {
-                $quotient += intdiv($amount, $weightTotal);
-                $addRemainder = $amount % $weightTotal;
-                if ($remainder >= $weightTotal - $addRemainder) {
-                    $remainder -= $weightTotal - $addRemainder;
-                    $quotient++;
-                } else {
-                    $remainder += $addRemainder;
-                }
-            }
-        }
-
-        return [$quotient, $remainder];
-    }
 
     private function annualReportPrintEnabled(int $year, int $currentYear, string $printOn, string $timezone): bool
     {
@@ -849,14 +923,17 @@ class BillingService
 
     private function periodQuery(int $storeId)
     {
+        $cutoverDate = Carbon::now('Asia/Jakarta')->toDateString();
+
         return DB::table('billing_periods as p')
             ->where('p.store_id', $storeId)
             ->selectRaw(
                 'p.*, '.
                 "(select count(*) from sales s where s.store_id = p.store_id and s.payment_mode = 'payroll_credit' and (s.billing_period_id = p.id or (p.status = 'open' and s.billing_period_id is null))) as sales_count, ".
                 "(select coalesce(sum(s.total), 0) from sales s where s.store_id = p.store_id and s.payment_mode = 'payroll_credit' and (s.billing_period_id = p.id or (p.status = 'open' and s.billing_period_id is null))) as sales_total, ".
+                "(select coalesce(sum(r.amount), 0) from customer_opening_receivables r where r.store_id = p.store_id and (r.billing_period_id = p.id or (p.status = 'open' and r.billing_period_id is null and r.cutover_date <= ?))) as opening_receivables_total, ".
                 '(select i.id from receivable_invoices i where i.billing_period_id = p.id limit 1) as invoice_id'
-            );
+            , [$cutoverDate]);
     }
 
     /** @return list<array<string, mixed>> */
@@ -876,13 +953,57 @@ class BillingService
             $sales->where('s.billing_period_id', $periodId);
         }
 
-        return $sales
+        $rows = [];
+        foreach ($sales
             ->groupBy('c.id', 'c.customer_no', 'c.name', 'c.department')->orderBy('c.name')
             ->selectRaw('c.id, c.customer_no, c.name, c.department, count(*) as sales_count, sum(s.total) as total')
-            ->get()
-            ->map(fn ($r) => ['customer_id' => (int) $r->id, 'customer_no' => $r->customer_no, 'name' => $r->name, 'department' => $r->department,
-                'sales_count' => (int) $r->sales_count, 'total' => Decimal::moneyString(Decimal::money((string) $r->total))])
-            ->all();
+            ->get() as $row) {
+            $rows[(int) $row->id] = [
+                'customer_id' => (int) $row->id,
+                'customer_no' => $row->customer_no,
+                'name' => $row->name,
+                'department' => $row->department,
+                'sales_count' => (int) $row->sales_count,
+                'sales_total_units' => Decimal::money((string) $row->total),
+                'opening_receivables_units' => 0,
+            ];
+        }
+
+        $openingQuery = DB::table('customer_opening_receivables as r')
+            ->join('customers as c', 'c.id', '=', 'r.customer_id')
+            ->where('r.store_id', $period->store_id)
+            ->when(
+                $period->status === 'open',
+                fn ($query) => $query->whereNull('r.billing_period_id')
+                    ->whereDate('r.cutover_date', '<=', Carbon::now('Asia/Jakarta')->toDateString()),
+                fn ($query) => $query->where('r.billing_period_id', $periodId),
+            )
+            ->orderBy('c.name');
+        foreach ($openingQuery->get(['r.customer_id', 'r.amount', 'c.customer_no', 'c.name', 'c.department']) as $opening) {
+            $customerId = (int) $opening->customer_id;
+            $rows[$customerId] ??= [
+                'customer_id' => $customerId,
+                'customer_no' => $opening->customer_no,
+                'name' => $opening->name,
+                'department' => $opening->department,
+                'sales_count' => 0,
+                'sales_total_units' => 0,
+                'opening_receivables_units' => 0,
+            ];
+            $rows[$customerId]['opening_receivables_units'] += Decimal::money((string) $opening->amount);
+        }
+
+        $result = array_map(static function (array $row): array {
+            $row['sales_total'] = Decimal::moneyString($row['sales_total_units']);
+            $row['opening_receivables_total'] = Decimal::moneyString($row['opening_receivables_units']);
+            $row['total'] = Decimal::moneyString($row['sales_total_units'] + $row['opening_receivables_units']);
+            unset($row['sales_total_units'], $row['opening_receivables_units']);
+
+            return $row;
+        }, array_values($rows));
+        usort($result, static fn (array $a, array $b) => strcasecmp($a['name'], $b['name']));
+
+        return $result;
     }
 
     /** @return array<string, mixed> */
@@ -898,6 +1019,7 @@ class BillingService
             'closed_at' => $r->closed_at,
             'sales_count' => (int) $r->sales_count,
             'sales_total' => Decimal::moneyString(Decimal::money((string) $r->sales_total)),
+            'opening_receivables_total' => Decimal::moneyString(Decimal::money((string) $r->opening_receivables_total)),
             'invoice_id' => $r->invoice_id === null ? null : (int) $r->invoice_id,
         ];
     }

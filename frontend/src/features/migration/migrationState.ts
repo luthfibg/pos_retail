@@ -3,6 +3,7 @@ import type { MigrationStage, MigrationStageKey } from '@/lib/api/types';
 const STAGE_PATH: Record<MigrationStageKey, string> = {
   cash: '/migration/cash',
   stock: '/migration/stock',
+  receivables: '/migration/receivables',
   summary: '/migration/summary',
 };
 

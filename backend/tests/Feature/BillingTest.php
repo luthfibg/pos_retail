@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\MigrationReceivableService;
 use App\Services\PermissionResolver;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -376,6 +377,94 @@ class BillingTest extends SeededTestCase
 
         // karyawan Budi memegang dua struk di invoice
         $this->assertSame(2, DB::table('receivable_invoice_lines')->where('invoice_id', $id)->where('customer_id', $budi)->count());
+    }
+
+    public function test_opening_receivables_are_invoiced_in_the_period_year_not_the_cutover_year(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 3, 15, 10, 0, 0, 'Asia/Jakarta'));
+
+        try {
+            $customer = $this->employee('NIK-OPENING', 'Debitur Piutang Awal');
+            DB::table('customer_credit_limits')->insert([
+                'customer_id' => $customer,
+                'limit_amount' => '800.00',
+                'set_by' => $this->admin->id,
+            ]);
+
+            $this->postJson('/api/migration/start')->assertCreated();
+            $migrationId = (int) DB::table('data_migrations')->where('store_id', $this->storeId())->value('id');
+            $this->postJson('/api/migration/receivable-lines', [
+                'customer_id' => $customer,
+                'amount' => '500.00',
+            ])->assertCreated();
+            $this->postJson('/api/migration/receivables/confirm')->assertOk();
+
+            $result = DB::transaction(fn () => app(MigrationReceivableService::class)->postReceivables(
+                $this->admin,
+                $this->storeId(),
+                $migrationId,
+                '2025-12-31',
+            ));
+            $this->assertSame('500.00', $result['total']);
+            $this->getJson("/api/customers/{$customer}")
+                ->assertOk()
+                ->assertJsonPath('data.credit_remaining', '300.00');
+
+            $period = $this->openPeriod();
+            $this->getJson('/api/billing-periods/current')
+                ->assertOk()
+                ->assertJsonPath('data.opening_receivables_total', '500.00');
+            $this->getJson("/api/billing-periods/{$period}")
+                ->assertOk()
+                ->assertJsonPath('data.customers.0.opening_receivables_total', '500.00')
+                ->assertJsonPath('data.customers.0.total', '500.00');
+            $this->postJson("/api/billing-periods/{$period}/cancel", ['reason' => 'Tidak boleh kosong'])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['status']);
+
+            $this->postJson("/api/billing-periods/{$period}/close")
+                ->assertOk()
+                ->assertJsonPath('data.opening_receivables_total', '500.00');
+            $invoice = $this->postJson("/api/billing-periods/{$period}/invoice")
+                ->assertCreated()
+                ->assertJsonPath('data.subtotal', '500.00')
+                ->assertJsonPath('data.tax_amount', '0.00')
+                ->assertJsonPath('data.total', '500.00')
+                ->assertJsonPath('data.customers.0.opening_receivables_total', '500.00')
+                ->assertJsonPath('data.customers.0.opening_receivables.0.cutover_date', '2025-12-31')
+                ->assertJsonCount(0, 'data.customers.0.sales')
+                ->json('data.id');
+
+            $this->getJson("/api/billing-periods/{$period}")
+                ->assertOk()
+                ->assertJsonPath('data.invoice_id', $invoice);
+            $this->postJson("/api/invoices/{$invoice}/issue")->assertOk();
+            $this->postJson("/api/invoices/{$invoice}/payments", ['amount' => '200.00'])
+                ->assertCreated()
+                ->assertJsonPath('data.amount_remaining', '300.00');
+            $this->getJson("/api/customers/{$customer}")
+                ->assertOk()
+                ->assertJsonPath('data.credit_remaining', '500.00');
+            $this->getJson('/api/annual-receivable-reports')
+                ->assertOk()
+                ->assertJsonPath('data.years.0.year', 2026)
+                ->assertJsonMissing(['year' => 2025]);
+            $this->getJson('/api/annual-receivable-reports/2026')
+                ->assertOk()
+                ->assertJsonPath('data.totals.opening_balance', '500.00')
+                ->assertJsonPath('data.totals.billed', '500.00')
+                ->assertJsonPath('data.totals.paid', '200.00')
+                ->assertJsonPath('data.totals.outstanding', '300.00')
+                ->assertJsonPath('data.customers.0.opening_balance', '500.00')
+                ->assertJsonPath('data.customers.0.paid', '200.00')
+                ->assertJsonPath('data.customers.0.outstanding', '300.00');
+            $this->getJson('/api/annual-receivable-reports/2025')
+                ->assertOk()
+                ->assertJsonPath('data.totals.billed', '0.00')
+                ->assertJsonPath('data.customers', []);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     public function test_invoice_rules_open_period_duplicate_and_empty(): void

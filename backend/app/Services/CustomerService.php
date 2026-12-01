@@ -19,7 +19,10 @@ use Illuminate\Validation\ValidationException;
  */
 class CustomerService
 {
-    public function __construct(private AuditLogger $audit)
+    public function __construct(
+        private AuditLogger $audit,
+        private ReceivableAllocationService $receivables,
+    )
     {
     }
 
@@ -41,7 +44,10 @@ class CustomerService
             $query->whereNull('customers.archived_at');
         }
 
-        return $query->orderBy('customers.name')->paginate($perPage)
+        $page = $query->orderBy('customers.name')->paginate($perPage);
+        $this->includeOutstandingInvoices($storeId, $page->getCollection());
+
+        return $page
             ->through(fn ($row) => $this->present($row, $seeLimit, $seeProfile));
     }
 
@@ -53,6 +59,9 @@ class CustomerService
             $query->whereNull('customers.archived_at');
         }
         $row = $query->first();
+        if ($row !== null) {
+            $this->includeOutstandingInvoices($storeId, collect([$row]));
+        }
 
         return $row === null ? null : $this->present($row, $seeLimit, $seeProfile);
     }
@@ -291,6 +300,18 @@ class CustomerService
                 "(select coalesce(sum(s.total), 0) from sales s where s.customer_id = customers.id ".
                 "and s.payment_mode = 'payroll_credit' and s.billing_period_id is null) as credit_used"
             );
+    }
+
+    /** @param \Illuminate\Support\Collection<int, object> $rows */
+    private function includeOutstandingInvoices(int $storeId, \Illuminate\Support\Collection $rows): void
+    {
+        $customerIds = $rows->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        $outstanding = $this->receivables->outstandingByCustomer($storeId, $customerIds);
+        foreach ($rows as $row) {
+            $row->credit_used = Decimal::moneyString(
+                Decimal::money((string) $row->credit_used) + ($outstanding[(int) $row->id] ?? 0),
+            );
+        }
     }
 
     /** @return array<string, mixed> */

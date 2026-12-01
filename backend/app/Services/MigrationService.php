@@ -12,6 +12,7 @@ class MigrationService
     public const STAGES = [
         ['key' => 'cash', 'label' => 'Saldo Awal'],
         ['key' => 'stock', 'label' => 'Stok Awal'],
+        ['key' => 'receivables', 'label' => 'Piutang Debitur'],
         ['key' => 'summary', 'label' => 'Resume'],
     ];
 
@@ -30,6 +31,9 @@ class MigrationService
         $stockLineCount = $migration === null
             ? 0
             : (int) DB::table('data_migration_stock_lines')->where('migration_id', $migration->id)->count();
+        $receivableLineCount = $migration === null
+            ? 0
+            : (int) DB::table('data_migration_receivable_lines')->where('migration_id', $migration->id)->count();
         $status = $migration->status ?? 'not_started';
         $accessible = $storeId !== null
             && $status !== 'removed'
@@ -40,13 +44,20 @@ class MigrationService
             'accessible' => $accessible,
             'started_at' => $accessible ? $migration?->started_at : null,
             'completed_at' => $accessible ? $migration?->completed_at : null,
-            'stages' => array_map(static function (array $stage) use ($migration, $stockLineCount): array {
+            'stages' => array_map(static function (array $stage) use ($migration, $stockLineCount, $receivableLineCount): array {
                 if ($stage['key'] !== 'cash') {
                     if ($stage['key'] === 'stock') {
                         return $stage + [
                             'state' => $migration?->stock_confirmed_at !== null
                                 ? 'confirmed'
                                 : ($stockLineCount > 0 ? 'draft' : 'empty'),
+                        ];
+                    }
+                    if ($stage['key'] === 'receivables') {
+                        return $stage + [
+                            'state' => $migration?->receivables_confirmed_at !== null
+                                ? 'confirmed'
+                                : ($receivableLineCount > 0 ? 'draft' : 'empty'),
                         ];
                     }
 

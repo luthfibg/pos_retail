@@ -36,6 +36,12 @@ import type {
   MigrationStockSummary,
   MigrationStockImportRow,
   MigrationStockImportPreview,
+  MigrationReceivableCustomer,
+  MigrationReceivableLine,
+  MigrationReceivableSummary,
+  MigrationReceivableImportRow,
+  MigrationReceivableImportPreview,
+  MigrationReceivableDraftInput,
   MigrationStage,
 } from './types';
 
@@ -74,6 +80,32 @@ export const migrationApi = {
   confirmStock: (empty: boolean) =>
     api<{ data: { state: 'confirmed'; confirmed_at: string; summary: MigrationStockSummary } }>(
       '/migration/stock/confirm',
+      { method: 'POST', body: { empty } },
+    ).then((r) => r.data),
+  receivableCustomers: (filters: { q: string; page?: number; per_page?: number }) =>
+    api<Paginated<MigrationReceivableCustomer>>('/migration/receivable-customers', { query: filters }),
+  receivableLines: (filters: { q?: string; page?: number; per_page?: number } = {}) =>
+    api<Paginated<MigrationReceivableLine>>('/migration/receivable-lines', { query: filters }),
+  receivableSummary: () =>
+    api<{ data: MigrationReceivableSummary }>('/migration/receivables/summary').then((r) => r.data),
+  createReceivableLines: (items: MigrationReceivableDraftInput[]) =>
+    api<{ data: MigrationReceivableLine[] }>('/migration/receivable-lines', { method: 'POST', body: { items } }).then((r) => r.data),
+  updateReceivableLine: (id: number, input: { amount: string } & Partial<CustomerInput>) =>
+    api<{ data: MigrationReceivableLine }>(`/migration/receivable-lines/${id}`, { method: 'PATCH', body: input }).then((r) => r.data),
+  deleteReceivableLine: (id: number) =>
+    api<{ data: { deleted: number } }>(`/migration/receivable-lines/${id}`, { method: 'DELETE' }).then((r) => r.data),
+  deleteReceivableLines: (ids: number[]) =>
+    api<{ data: { deleted: number } }>('/migration/receivable-lines/delete', { method: 'POST', body: { ids } }).then((r) => r.data),
+  previewReceivablesImport: (rows: MigrationReceivableImportRow[]) =>
+    api<{ data: MigrationReceivableImportPreview }>('/migration/receivable-lines/import-preview', { method: 'POST', body: { rows } }).then((r) => r.data),
+  importReceivables: (rows: MigrationReceivableImportRow[]) =>
+    api<{ data: { items: MigrationReceivableLine[]; summary: MigrationReceivableSummary } }>(
+      '/migration/receivable-lines/import',
+      { method: 'POST', body: { rows } },
+    ).then((r) => r.data),
+  confirmReceivables: (empty: boolean) =>
+    api<{ data: { state: 'confirmed'; confirmed_at: string; summary: MigrationReceivableSummary } }>(
+      '/migration/receivables/confirm',
       { method: 'POST', body: { empty } },
     ).then((r) => r.data),
 };

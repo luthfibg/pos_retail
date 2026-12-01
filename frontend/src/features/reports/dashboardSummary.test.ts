@@ -38,6 +38,7 @@ function period(overrides: Partial<BillingPeriod> = {}): BillingPeriod {
     closed_at: null,
     sales_count: 1,
     sales_total: '100.00',
+    opening_receivables_total: '0.00',
     invoice_id: 1,
     ...overrides,
   };

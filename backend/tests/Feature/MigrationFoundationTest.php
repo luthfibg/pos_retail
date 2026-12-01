@@ -21,7 +21,8 @@ class MigrationFoundationTest extends SeededTestCase
             ->assertJsonPath('data.stages.0.key', 'cash')
             ->assertJsonPath('data.stages.0.state', 'empty')
             ->assertJsonPath('data.stages.1.key', 'stock')
-            ->assertJsonPath('data.stages.2.key', 'summary');
+            ->assertJsonPath('data.stages.2.key', 'receivables')
+            ->assertJsonPath('data.stages.3.key', 'summary');
 
         $this->postJson('/api/migration/start')
             ->assertCreated()

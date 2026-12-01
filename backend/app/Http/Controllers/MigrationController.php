@@ -2,13 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\ConfirmMigrationReceivablesRequest;
 use App\Http\Requests\ConfirmMigrationStockRequest;
+use App\Http\Requests\DeleteMigrationReceivableLinesRequest;
 use App\Http\Requests\DeleteMigrationStockLinesRequest;
+use App\Http\Requests\ImportMigrationReceivablesRequest;
 use App\Http\Requests\ImportMigrationStockRequest;
 use App\Http\Requests\StoreMigrationCashRequest;
+use App\Http\Requests\StoreMigrationReceivableLinesRequest;
 use App\Http\Requests\StoreMigrationStockLinesRequest;
+use App\Http\Requests\UpdateMigrationReceivableLineRequest;
 use App\Http\Requests\UpdateMigrationStockLineRequest;
 use App\Services\MigrationCashService;
+use App\Services\MigrationReceivableService;
 use App\Services\MigrationService;
 use App\Services\MigrationStockService;
 use App\Services\StoreContext;
@@ -20,6 +26,7 @@ class MigrationController extends Controller
     public function __construct(
         private MigrationService $migration,
         private MigrationCashService $cash,
+        private MigrationReceivableService $receivables,
         private MigrationStockService $stock,
         private StoreContext $stores,
     ) {}
@@ -164,6 +171,112 @@ class MigrationController extends Controller
     public function confirmStock(ConfirmMigrationStockRequest $request): JsonResponse
     {
         return response()->json(['data' => $this->stock->confirm(
+            $request->user(),
+            $this->stores->requireIdFor($request->user()),
+            (bool) ($request->validated('empty') ?? false),
+        )]);
+    }
+
+    public function receivableCustomers(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'q' => ['required', 'string', 'min:1', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:20'],
+        ]);
+
+        return response()->json($this->receivables->customers(
+            $this->stores->requireIdFor($request->user()),
+            $filters,
+            (int) ($filters['per_page'] ?? 8),
+        ));
+    }
+
+    public function receivableLines(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        return response()->json($this->receivables->list(
+            $this->stores->requireIdFor($request->user()),
+            $filters,
+            (int) ($filters['per_page'] ?? 25),
+        ));
+    }
+
+    public function receivableSummary(Request $request): JsonResponse
+    {
+        return response()->json(['data' => $this->receivables->summary(
+            $this->stores->requireIdFor($request->user()),
+        )]);
+    }
+
+    public function storeReceivableLines(StoreMigrationReceivableLinesRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+        $items = $data['items'] ?? [$data];
+
+        return response()->json(['data' => $this->receivables->create(
+            $request->user(),
+            $this->stores->requireIdFor($request->user()),
+            $items,
+        )], 201);
+    }
+
+    public function updateReceivableLine(UpdateMigrationReceivableLineRequest $request, int $line): JsonResponse
+    {
+        return response()->json(['data' => $this->receivables->update(
+            $request->user(),
+            $this->stores->requireIdFor($request->user()),
+            $line,
+            $request->validated(),
+        )]);
+    }
+
+    public function deleteReceivableLine(Request $request, int $line): JsonResponse
+    {
+        $this->receivables->delete($request->user(), $this->stores->requireIdFor($request->user()), $line);
+
+        return response()->json(['data' => ['deleted' => 1]]);
+    }
+
+    public function deleteReceivableLines(DeleteMigrationReceivableLinesRequest $request): JsonResponse
+    {
+        $ids = array_map('intval', $request->validated('ids'));
+        $this->receivables->deleteMany($request->user(), $this->stores->requireIdFor($request->user()), $ids);
+
+        return response()->json(['data' => ['deleted' => count($ids)]]);
+    }
+
+    public function previewReceivablesImport(ImportMigrationReceivablesRequest $request): JsonResponse
+    {
+        return response()->json(['data' => $this->receivables->importPreview(
+            $this->stores->requireIdFor($request->user()),
+            $request->validated('rows'),
+        )]);
+    }
+
+    public function importReceivables(ImportMigrationReceivablesRequest $request): JsonResponse
+    {
+        $user = $request->user();
+        $items = $this->receivables->import(
+            $user,
+            $this->stores->requireIdFor($user),
+            $request->validated('rows'),
+        );
+
+        return response()->json(['data' => [
+            'items' => $items,
+            'summary' => $this->receivables->summary($this->stores->requireIdFor($user)),
+        ]], 201);
+    }
+
+    public function confirmReceivables(ConfirmMigrationReceivablesRequest $request): JsonResponse
+    {
+        return response()->json(['data' => $this->receivables->confirm(
             $request->user(),
             $this->stores->requireIdFor($request->user()),
             (bool) ($request->validated('empty') ?? false),
