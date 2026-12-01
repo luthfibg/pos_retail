@@ -189,14 +189,14 @@ class MigrationStockTest extends SeededTestCase
             ->assertJsonPath('data.state', 'confirmed');
         $this->getJson('/api/migration/status')
             ->assertOk()
-            ->assertJsonPath('data.stages.1.state', 'confirmed');
+            ->assertJsonPath('data.stages.2.state', 'confirmed');
 
         $productId = $this->makeProduct();
         $this->postJson('/api/migration/stock-lines', ['product_id' => $productId, 'qty' => '1'])
             ->assertCreated();
         $this->getJson('/api/migration/status')
             ->assertOk()
-            ->assertJsonPath('data.stages.1.state', 'draft');
+            ->assertJsonPath('data.stages.2.state', 'draft');
         $this->postJson('/api/migration/stock/confirm', ['empty' => true])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['empty']);

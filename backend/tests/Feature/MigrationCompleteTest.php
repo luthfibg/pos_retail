@@ -48,6 +48,7 @@ class MigrationCompleteTest extends SeededTestCase
         ]);
 
         $this->postJson('/api/migration/start')->assertCreated();
+        $this->postJson('/api/migration/catalog/confirm')->assertOk();
         $cashInput = ['amount' => '1250.00', 'note' => null];
         $registerId = null;
         if ($registerAmount !== null) {
@@ -101,6 +102,7 @@ class MigrationCompleteTest extends SeededTestCase
             ->assertJsonPath('data.status', 'in_progress')
             ->assertJsonPath('data.can_complete', false)
             ->assertJsonFragment(['code' => 'stage_cash_unconfirmed'])
+            ->assertJsonFragment(['code' => 'stage_catalog_unconfirmed'])
             ->assertJsonFragment(['code' => 'stage_stock_unconfirmed'])
             ->assertJsonFragment(['code' => 'stage_receivables_unconfirmed'])
             ->assertJsonFragment(['code' => 'owner_not_set'])
@@ -171,6 +173,153 @@ class MigrationCompleteTest extends SeededTestCase
         $this->assertSame(1, DB::table('fund_ledger_entries')->where('ref_id', $migration->id)->count());
     }
 
+    public function test_catalog_product_and_opening_stock_drafts_are_promoted_and_can_be_retried_after_reset(): void
+    {
+        $owner = $this->prepareConfirmedMigration();
+        $supplierId = $this->postJson('/api/migration/catalog/suppliers', [
+            'code' => 'MIG-NEW-SUP',
+            'name' => 'Supplier Draft',
+        ])->assertCreated()->json('data.id');
+        $categoryId = $this->postJson('/api/migration/catalog/categories', [
+            'name' => 'Kategori Draft',
+        ])->assertCreated()->json('data.id');
+        $this->postJson('/api/migration/product-drafts', [
+            'name' => 'Belum Boleh Disimpan',
+            'unit_name' => 'pcs',
+            'track_expiry' => false,
+            'sell_price' => '1000.00',
+            'stock_lines' => [['qty' => '1']],
+        ])->assertStatus(409)->assertJsonValidationErrors(['catalog']);
+        $this->postJson('/api/migration/catalog/confirm')->assertOk();
+
+        $this->postJson('/api/migration/product-drafts', [
+            'name' => 'Harga Wajib',
+            'unit_name' => 'pcs',
+            'track_expiry' => false,
+            'unit_cost' => '1000.0000',
+            'stock_lines' => [['qty' => '1']],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['sell_price']);
+
+        $draftId = $this->postJson('/api/migration/product-drafts', [
+            'sku' => 'MIG-DRAFT-PRODUCT',
+            'barcode' => 'MIG-DRAFT-PRODUCT',
+            'name' => 'Produk Draft Baru',
+            'supplier_ids' => [],
+            'draft_supplier_ids' => [$supplierId],
+            'category_id' => null,
+            'draft_category_id' => $categoryId,
+            'unit_name' => 'pcs',
+            'track_expiry' => false,
+            'sell_price' => '2500.00',
+            'unit_cost' => '1250.0000',
+            'min_stock' => '0',
+            'critical_stock' => '0',
+            'restock_quantity' => '0',
+            'stock_lines' => [
+                ['qty' => '5', 'unit_cost' => '1250.0000', 'expiry_date' => null],
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('data.product_id', null)
+            ->assertJsonPath('data.sell_price', '2500.00')
+            ->json('data.id');
+        $this->postJson('/api/migration/product-drafts', [
+            'sku' => 'MIG-OPTIONAL-PRODUCT',
+            'barcode' => 'MIG-OPTIONAL-PRODUCT',
+            'name' => 'Produk Tanpa Supplier dan Kategori',
+            'supplier_ids' => [],
+            'draft_supplier_ids' => [],
+            'category_id' => null,
+            'draft_category_id' => null,
+            'unit_name' => 'pcs',
+            'track_expiry' => false,
+            'sell_price' => '1500.00',
+            'stock_lines' => [['qty' => '2', 'unit_cost' => '750.0000']],
+        ])->assertCreated();
+
+        $this->getJson('/api/migration/stock-lines')
+            ->assertOk()
+            ->assertJsonFragment([
+                'draft_product_id' => $draftId,
+                'product_id' => null,
+            ]);
+        $this->postJson('/api/migration/stock/confirm', ['empty' => false])->assertOk();
+        $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))->assertOk();
+
+        $productId = (int) DB::table('products')->where('sku', 'MIG-DRAFT-PRODUCT')->value('id');
+        $optionalProductId = (int) DB::table('products')->where('sku', 'MIG-OPTIONAL-PRODUCT')->value('id');
+        $supplierMasterId = (int) DB::table('suppliers')->where('code', 'MIG-NEW-SUP')->value('id');
+        $categoryMasterId = (int) DB::table('categories')->where('name', 'Kategori Draft')->value('id');
+        $this->assertNotSame(0, $productId);
+        $this->assertDatabaseHas('products', [
+            'id' => $productId,
+            'status' => 'active',
+            'sell_price' => '2500.00',
+            'category_id' => $categoryMasterId,
+        ]);
+        $this->assertDatabaseHas('product_suppliers', [
+            'product_id' => $productId,
+            'supplier_id' => $supplierMasterId,
+        ]);
+        $this->assertSame('5.000', DB::table('inventory_balances')->where('product_id', $productId)->sum('qty_sellable'));
+        $this->assertDatabaseHas('products', ['id' => $optionalProductId, 'status' => 'active', 'category_id' => null]);
+        $this->assertSame(0, DB::table('product_suppliers')->where('product_id', $optionalProductId)->count());
+        $this->assertSame('2.000', DB::table('inventory_balances')->where('product_id', $optionalProductId)->value('qty_sellable'));
+
+        $this->postJson('/api/migration/reset', $this->ownerCredentials($owner))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'in_progress');
+        $this->assertDatabaseMissing('suppliers', ['id' => $supplierMasterId]);
+        $this->assertDatabaseMissing('categories', ['id' => $categoryMasterId]);
+        $this->assertDatabaseHas('products', ['id' => $productId, 'status' => 'inactive', 'category_id' => null]);
+
+        $this->postJson('/api/migration/catalog/confirm')->assertOk();
+        $this->postJson('/api/migration/cash/confirm')->assertOk();
+        $this->postJson('/api/migration/stock/confirm', ['empty' => false])->assertOk();
+        $this->postJson('/api/migration/receivables/confirm', ['empty' => false])->assertOk();
+        $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))->assertOk();
+
+        $this->assertDatabaseHas('products', ['id' => $productId, 'status' => 'active']);
+        $this->assertDatabaseHas('products', ['id' => $optionalProductId, 'status' => 'active', 'category_id' => null]);
+        $this->assertSame('5.000', DB::table('inventory_balances')->where('product_id', $productId)->sum('qty_sellable'));
+        $this->assertSame('2.000', DB::table('inventory_balances')->where('product_id', $optionalProductId)->sum('qty_sellable'));
+        $this->assertSame(1, DB::table('product_suppliers')->where('product_id', $productId)->count());
+    }
+
+    public function test_reset_is_blocked_when_a_migration_category_is_used_by_a_shelf(): void
+    {
+        $owner = $this->prepareConfirmedMigration();
+        $categoryId = $this->postJson('/api/migration/catalog/categories', [
+            'name' => 'Kategori untuk Rak',
+        ])->assertCreated()->json('data.id');
+        $this->postJson('/api/migration/catalog/confirm')->assertOk();
+        $this->postJson('/api/migration/product-drafts', [
+            'sku' => 'MIG-SHELF-CATEGORY',
+            'barcode' => 'MIG-SHELF-CATEGORY',
+            'name' => 'Produk Kategori Rak',
+            'supplier_ids' => [],
+            'draft_supplier_ids' => [],
+            'category_id' => null,
+            'draft_category_id' => $categoryId,
+            'unit_name' => 'pcs',
+            'track_expiry' => false,
+            'sell_price' => '2500.00',
+            'stock_lines' => [['qty' => '1']],
+        ])->assertCreated();
+        $this->postJson('/api/migration/stock/confirm', ['empty' => false])->assertOk();
+        $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))->assertOk();
+
+        DB::table('shelves')->insert([
+            'location_id' => DB::table('locations')->where('store_id', $this->storeId())->value('id'),
+            'code' => 'MIG-CAT-SHELF',
+            'name' => 'Rak kategori migrasi',
+            'category_id' => DB::table('categories')->where('name', 'Kategori untuk Rak')->value('id'),
+        ]);
+
+        $this->postJson('/api/migration/reset', $this->ownerCredentials($owner))
+            ->assertStatus(409)
+            ->assertJsonValidationErrors(['migration']);
+    }
+
     public function test_reset_reverses_postings_and_reopens_migration_for_a_new_completion(): void
     {
         $owner = $this->prepareConfirmedMigration('550.00');
@@ -222,6 +371,7 @@ class MigrationCompleteTest extends SeededTestCase
             'entity_id' => $migrationId,
         ]);
 
+        $this->postJson('/api/migration/catalog/confirm')->assertOk();
         $this->postJson('/api/migration/cash/confirm')->assertOk();
         $this->postJson('/api/migration/stock/confirm', ['empty' => false])->assertOk();
         $this->postJson('/api/migration/receivables/confirm', ['empty' => false])->assertOk();

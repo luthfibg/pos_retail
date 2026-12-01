@@ -15,6 +15,18 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('migration/cash/confirm', [MigrationController::class, 'confirmCash'])->middleware('can:migration.manage');
 
     Route::middleware('can:migration.manage')->group(function () {
+        Route::get('migration/catalog', [MigrationController::class, 'catalogDrafts']);
+        Route::post('migration/catalog/suppliers', [MigrationController::class, 'storeCatalogSupplier']);
+        Route::patch('migration/catalog/suppliers/{draft}', [MigrationController::class, 'updateCatalogSupplier'])->whereNumber('draft');
+        Route::delete('migration/catalog/suppliers/{draft}', [MigrationController::class, 'deleteCatalogSupplier'])->whereNumber('draft');
+        Route::post('migration/catalog/categories', [MigrationController::class, 'storeCatalogCategory']);
+        Route::patch('migration/catalog/categories/{draft}', [MigrationController::class, 'updateCatalogCategory'])->whereNumber('draft');
+        Route::delete('migration/catalog/categories/{draft}', [MigrationController::class, 'deleteCatalogCategory'])->whereNumber('draft');
+        Route::post('migration/catalog/confirm', [MigrationController::class, 'confirmCatalog']);
+        Route::get('migration/product-drafts', [MigrationController::class, 'productDrafts']);
+        Route::post('migration/product-drafts', [MigrationController::class, 'storeProductDraft']);
+        Route::patch('migration/product-drafts/{draft}', [MigrationController::class, 'updateProductDraft'])->whereNumber('draft');
+        Route::delete('migration/product-drafts/{draft}', [MigrationController::class, 'deleteProductDraft'])->whereNumber('draft');
         Route::get('migration/receivable-customers', [MigrationController::class, 'receivableCustomers']);
         Route::get('migration/receivable-lines', [MigrationController::class, 'receivableLines']);
         Route::post('migration/receivable-lines', [MigrationController::class, 'storeReceivableLines']);

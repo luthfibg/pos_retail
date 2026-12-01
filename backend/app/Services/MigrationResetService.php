@@ -94,6 +94,7 @@ class MigrationResetService
 
             $this->lockMigrationFundAccounts($storeId, (int) $migration->id);
             $this->assertNoDownstreamUsage($storeId, $migration, $summary, $productIds, $customerIds, $products);
+            $catalogDrafts = $this->assertNoDownstreamCatalogUsage($storeId, (int) $migration->id, $productIds);
 
             $openingReceivableIds = DB::table('customer_opening_receivables')
                 ->where('migration_id', $migration->id)
@@ -156,6 +157,26 @@ class MigrationResetService
                 }
             }
 
+            $migrationProductIds = DB::table('data_migration_products')
+                ->where('migration_id', $migration->id)
+                ->whereNotNull('product_id')
+                ->pluck('product_id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
+            if ($migrationProductIds !== []) {
+                DB::table('product_suppliers')->whereIn('product_id', $migrationProductIds)->delete();
+                DB::table('products')
+                    ->where('store_id', $storeId)
+                    ->whereIn('id', $migrationProductIds)
+                    ->update(['status' => 'inactive', 'category_id' => null]);
+            }
+            if ($catalogDrafts['supplier_ids'] !== []) {
+                DB::table('suppliers')->where('store_id', $storeId)->whereIn('id', $catalogDrafts['supplier_ids'])->delete();
+            }
+            if ($catalogDrafts['category_ids'] !== []) {
+                DB::table('categories')->where('store_id', $storeId)->whereIn('id', $catalogDrafts['category_ids'])->delete();
+            }
+
             if ($productIds !== []) {
                 $this->requisitions->synchronizeAutomatic($actor, $storeId, $productIds);
             }
@@ -167,6 +188,7 @@ class MigrationResetService
                 'cutover_date' => null,
                 'summary' => null,
                 'cash_confirmed_at' => null,
+                'catalog_confirmed_at' => null,
                 'stock_confirmed_at' => null,
                 'receivables_confirmed_at' => null,
             ]);
@@ -184,6 +206,9 @@ class MigrationResetService
                     'status' => 'in_progress',
                     'deleted_customer_ids' => $deletedCustomerIds,
                     'retained_customer_ids' => $retainedCustomerIds,
+                    'retained_inactive_product_ids' => $migrationProductIds,
+                    'deleted_supplier_ids' => $catalogDrafts['supplier_ids'],
+                    'deleted_category_ids' => $catalogDrafts['category_ids'],
                 ],
                 selfApproval: (int) $actor->getKey() === (int) $approver->getKey(),
                 actorId: (int) $actor->getKey(),
@@ -192,6 +217,60 @@ class MigrationResetService
 
             return ['status' => 'in_progress'];
         });
+    }
+
+    /**
+     * @param  list<int>  $productIds
+     * @return array{supplier_ids: list<int>, category_ids: list<int>}
+     */
+    private function assertNoDownstreamCatalogUsage(int $storeId, int $migrationId, array $productIds): array
+    {
+        $supplierIds = DB::table('data_migration_suppliers')
+            ->where('migration_id', $migrationId)
+            ->whereNotNull('supplier_id')
+            ->pluck('supplier_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+        $categoryIds = DB::table('data_migration_categories')
+            ->where('migration_id', $migrationId)
+            ->whereNotNull('category_id')
+            ->pluck('category_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
+        if ($supplierIds !== []) {
+            $supplierUsedByOtherProduct = DB::table('product_suppliers')
+                ->whereIn('supplier_id', $supplierIds)
+                ->when($productIds !== [], fn ($query) => $query->whereNotIn('product_id', $productIds))
+                ->exists();
+            $supplierUsedByPurchasing = DB::table('purchase_orders')->whereIn('supplier_id', $supplierIds)->exists()
+                || DB::table('goods_receipts')->whereIn('supplier_id', $supplierIds)->exists()
+                || DB::table('supplier_returns')->whereIn('supplier_id', $supplierIds)->exists();
+            if ($supplierUsedByOtherProduct || $supplierUsedByPurchasing) {
+                throw ValidationException::withMessages([
+                    'migration' => ['Supplier yang dibuat oleh migrasi sudah dipakai proses lain; reset ditolak.'],
+                ])->status(409);
+            }
+        }
+
+        if ($categoryIds !== []) {
+            $categoryUsedByOtherProduct = DB::table('products')
+                ->where('store_id', $storeId)
+                ->whereIn('category_id', $categoryIds)
+                ->when($productIds !== [], fn ($query) => $query->whereNotIn('id', $productIds))
+                ->exists();
+            $categoryHasChildren = DB::table('categories')->whereIn('parent_id', $categoryIds)->exists();
+            $categoryUsedByShelf = DB::table('shelves')->whereIn('category_id', $categoryIds)->exists();
+            $categoryUsedByOpname = DB::table('stock_opname_session_categories')->whereIn('category_id', $categoryIds)->exists()
+                || DB::table('stock_opname_items')->whereIn('category_id', $categoryIds)->exists();
+            if ($categoryUsedByOtherProduct || $categoryHasChildren || $categoryUsedByShelf || $categoryUsedByOpname) {
+                throw ValidationException::withMessages([
+                    'migration' => ['Kategori yang dibuat oleh migrasi sudah dipakai data lain; reset ditolak.'],
+                ])->status(409);
+            }
+        }
+
+        return ['supplier_ids' => $supplierIds, 'category_ids' => $categoryIds];
     }
 
     private function lockMigrationFundAccounts(int $storeId, int $migrationId): void

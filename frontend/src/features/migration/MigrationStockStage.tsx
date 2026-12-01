@@ -19,6 +19,7 @@ import {
 } from './migrationStockForm';
 import { parseMigrationStockCsv } from './parseCsv';
 import { parseStockBarcode } from './parseStockBarcode';
+import { MigrationProductDrafts } from './MigrationProductDrafts';
 
 const PER_PAGE = 25;
 
@@ -197,7 +198,8 @@ export function MigrationStockStage() {
 
   const lines = linesQuery.data?.data ?? [];
   const summary = summaryQuery.data;
-  const pageIds = useMemo(() => lines.map((line) => line.id), [lines]);
+  const pageIds = useMemo(() => lines.filter((line) => line.product_id !== null).map((line) => line.id), [lines]);
+  const catalogConfirmed = status.stages.find((item) => item.key === 'catalog')?.state === 'confirmed';
   const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
   const draftInput = buildMigrationStockInput(draft);
   const localErrors = validateMigrationStockDraft(draft);
@@ -218,7 +220,13 @@ export function MigrationStockStage() {
 
   function edit(line: MigrationStockLine) {
     setEditingId(line.id);
-    setSelectedProduct(line.product);
+    setSelectedProduct({
+      id: line.product.id,
+      sku: line.product.sku ?? '',
+      name: line.product.name,
+      unit_name: line.product.unit_name,
+      track_expiry: line.product.track_expiry,
+    });
     setUnitCostEdited(false);
     setDraft({
       productId: line.product_id,
@@ -390,6 +398,9 @@ export function MigrationStockStage() {
       </div>
 
       {!locked && (
+        <>
+        <MigrationProductDrafts editable={catalogConfirmed} />
+        {!catalogConfirmed && <p className="rounded-md border border-orange-200 bg-orange-50 p-3 text-sm text-orange-800">Selesaikan tahap Supplier & Kategori sebelum menambahkan produk baru. Supplier dan kategori boleh dikosongkan.</p>}
         <div className="space-y-4 rounded-md border border-slate-200 p-3">
           <h3 className="font-medium">{editingId === null ? 'Tambah produk' : 'Ubah baris stok'}</h3>
           <form onSubmit={submitDraft} className="grid gap-3 md:grid-cols-5">
@@ -562,7 +573,9 @@ export function MigrationStockStage() {
             </div>
           )}
         </div>
+        </>
       )}
+      {locked && <MigrationProductDrafts editable={false} />}
 
       <div className="flex flex-wrap items-center gap-3">
         <Field label="Cari produk">
@@ -597,13 +610,13 @@ export function MigrationStockStage() {
             )}
             {lines.map((line) => (
               <tr key={line.id}>
-                {!locked && <td className="px-3 py-2"><input aria-label={`Pilih ${line.product.name}`} type="checkbox" checked={selectedIds.includes(line.id)} onChange={() => toggleSelected(line.id)} /></td>}
-                <td className="px-3 py-2"><span className="font-medium">{line.product.name}</span><span className="block font-mono text-xs text-slate-500">{line.product.sku} · {line.product.barcode}</span></td>
+                {!locked && <td className="px-3 py-2">{line.product_id !== null && <input aria-label={`Pilih ${line.product.name}`} type="checkbox" checked={selectedIds.includes(line.id)} onChange={() => toggleSelected(line.id)} />}</td>}
+                <td className="px-3 py-2"><span className="font-medium">{line.product.name}</span>{line.product_id === null && <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700">draft</span>}<span className="block font-mono text-xs text-slate-500">{line.product.sku ?? 'SKU otomatis'} · {line.product.barcode ?? 'barcode otomatis'}</span></td>
                 <td className="px-3 py-2 tabular-nums">{formatQty(line.qty)} {line.product.unit_name}</td>
                 <td className="px-3 py-2 tabular-nums">{formatRupiah(line.unit_cost ?? line.product.unit_cost)}</td>
                 <td className="px-3 py-2">{line.product.track_expiry ? line.expiry_date ?? '—' : '—'}</td>
                 <td className="px-3 py-2 tabular-nums">{formatRupiah(line.line_total)}</td>
-                {!locked && (
+                {!locked && line.product_id !== null && (
                   <td className="px-3 py-2 text-right">
                     <button type="button" disabled={busy} onClick={() => edit(line)} className="mr-2 text-sm underline disabled:opacity-50">Ubah</button>
                     <button type="button" disabled={busy} onClick={() => deleteLine.mutate(line.id)} className="text-sm text-red-700 underline disabled:opacity-50">Hapus</button>

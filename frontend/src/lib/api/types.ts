@@ -2,7 +2,7 @@
 export type Decimal = string;
 
 export type MigrationStatusCode = 'not_started' | 'in_progress' | 'completed' | 'removed';
-export type MigrationStageKey = 'cash' | 'stock' | 'receivables' | 'summary';
+export type MigrationStageKey = 'cash' | 'catalog' | 'stock' | 'receivables' | 'summary';
 export type MigrationStageState = 'empty' | 'draft' | 'confirmed';
 
 export interface MigrationStage {
@@ -35,8 +35,8 @@ export interface MigrationCashInput {
 
 export interface MigrationStockProduct {
   id: number;
-  sku: string;
-  barcode: string;
+  sku: string | null;
+  barcode: string | null;
   name: string;
   unit_name: string;
   track_expiry: boolean;
@@ -46,7 +46,8 @@ export interface MigrationStockProduct {
 
 export interface MigrationStockLine {
   id: number;
-  product_id: number;
+  product_id: number | null;
+  draft_product_id: number | null;
   qty: Decimal;
   unit_cost: Decimal | null;
   expiry_date: string | null;
@@ -67,6 +68,78 @@ export interface MigrationStockSummary {
   product_count: number;
   inventory_value: Decimal;
   active_products_without_lines: number;
+}
+
+export interface MigrationCatalogDraftSupplier {
+  id: number;
+  code: string;
+  name: string;
+  contact_name: string | null;
+  phone: string | null;
+  address: string | null;
+}
+
+export interface MigrationCatalogDraftCategory {
+  id: number;
+  name: string;
+}
+
+export interface MigrationCatalogDrafts {
+  suppliers: MigrationCatalogDraftSupplier[];
+  categories: MigrationCatalogDraftCategory[];
+}
+
+export interface MigrationProductDraftStockLine {
+  id?: number;
+  qty: Decimal;
+  unit_cost: Decimal | null;
+  expiry_date: string | null;
+}
+
+export interface MigrationProductDraft {
+  id: number;
+  product_id: number | null;
+  sku: string | null;
+  barcode: string | null;
+  name: string;
+  category_id: number | null;
+  draft_category_id: number | null;
+  unit_name: string;
+  track_expiry: boolean;
+  sell_price: Decimal;
+  unit_cost: Decimal;
+  min_stock: Decimal;
+  critical_stock: Decimal;
+  restock_quantity: Decimal;
+  suppliers: Array<{
+    supplier_id: number | null;
+    draft_supplier_id: number | null;
+    code: string;
+    name: string;
+  }>;
+  stock_lines: MigrationProductDraftStockLine[];
+}
+
+export interface MigrationProductDraftInput {
+  sku?: string | null;
+  barcode?: string | null;
+  name: string;
+  supplier_ids: number[];
+  draft_supplier_ids: number[];
+  category_id: number | null;
+  draft_category_id: number | null;
+  unit_name: string;
+  track_expiry: boolean;
+  sell_price: Decimal;
+  unit_cost: Decimal;
+  min_stock: Decimal;
+  critical_stock: Decimal;
+  restock_quantity: Decimal;
+  stock_lines: Array<{
+    qty: Decimal;
+    unit_cost?: Decimal | null;
+    expiry_date?: string | null;
+  }>;
 }
 
 export interface MigrationStockImportRow {
@@ -168,6 +241,11 @@ export interface MigrationSummary {
     amount: Decimal | null;
     registers: MigrationCashRegister[];
   };
+  catalog: {
+    state: MigrationStageState;
+    suppliers: number;
+    categories: number;
+  };
   stock: {
     state: MigrationStageState;
     lines: number;
@@ -195,6 +273,11 @@ export interface MigrationSummary {
         amount: Decimal;
         ledger_entry_id: number | null;
       }>;
+    };
+    catalog?: {
+      supplier_count: number;
+      category_count: number;
+      new_product_count: number;
     };
     stock: {
       documents: number;

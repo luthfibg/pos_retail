@@ -11,12 +11,17 @@ use App\Http\Requests\ImportMigrationStockRequest;
 use App\Http\Requests\MigrationOwnerAuthorizationRequest;
 use App\Http\Requests\ResetMigrationRequest;
 use App\Http\Requests\StoreMigrationCashRequest;
+use App\Http\Requests\StoreMigrationCategoryDraftRequest;
+use App\Http\Requests\StoreMigrationProductDraftRequest;
 use App\Http\Requests\StoreMigrationReceivableLinesRequest;
 use App\Http\Requests\StoreMigrationStockLinesRequest;
+use App\Http\Requests\StoreMigrationSupplierDraftRequest;
 use App\Http\Requests\UpdateMigrationReceivableLineRequest;
 use App\Http\Requests\UpdateMigrationStockLineRequest;
 use App\Services\MigrationCashService;
+use App\Services\MigrationCatalogService;
 use App\Services\MigrationFinalizer;
+use App\Services\MigrationProductDraftService;
 use App\Services\MigrationReceivableService;
 use App\Services\MigrationService;
 use App\Services\MigrationStockService;
@@ -30,6 +35,8 @@ class MigrationController extends Controller
         private MigrationService $migration,
         private MigrationFinalizer $finalizer,
         private MigrationCashService $cash,
+        private MigrationCatalogService $catalog,
+        private MigrationProductDraftService $productDrafts,
         private MigrationReceivableService $receivables,
         private MigrationStockService $stock,
         private StoreContext $stores,
@@ -109,6 +116,106 @@ class MigrationController extends Controller
             $user,
             $this->stores->requireIdFor($user),
         )]);
+    }
+
+    public function catalogDrafts(Request $request): JsonResponse
+    {
+        return response()->json(['data' => $this->catalog->list(
+            $this->stores->requireIdFor($request->user()),
+        )]);
+    }
+
+    public function storeCatalogSupplier(StoreMigrationSupplierDraftRequest $request): JsonResponse
+    {
+        return response()->json(['data' => $this->catalog->saveSupplier(
+            $request->user(),
+            $this->stores->requireIdFor($request->user()),
+            $request->validated(),
+        )], 201);
+    }
+
+    public function updateCatalogSupplier(StoreMigrationSupplierDraftRequest $request, int $draft): JsonResponse
+    {
+        return response()->json(['data' => $this->catalog->saveSupplier(
+            $request->user(),
+            $this->stores->requireIdFor($request->user()),
+            $request->validated(),
+            $draft,
+        )]);
+    }
+
+    public function deleteCatalogSupplier(Request $request, int $draft): JsonResponse
+    {
+        $this->catalog->deleteSupplier($request->user(), $this->stores->requireIdFor($request->user()), $draft);
+
+        return response()->json(['data' => ['deleted' => true]]);
+    }
+
+    public function storeCatalogCategory(StoreMigrationCategoryDraftRequest $request): JsonResponse
+    {
+        return response()->json(['data' => $this->catalog->saveCategory(
+            $request->user(),
+            $this->stores->requireIdFor($request->user()),
+            $request->validated(),
+        )], 201);
+    }
+
+    public function updateCatalogCategory(StoreMigrationCategoryDraftRequest $request, int $draft): JsonResponse
+    {
+        return response()->json(['data' => $this->catalog->saveCategory(
+            $request->user(),
+            $this->stores->requireIdFor($request->user()),
+            $request->validated(),
+            $draft,
+        )]);
+    }
+
+    public function deleteCatalogCategory(Request $request, int $draft): JsonResponse
+    {
+        $this->catalog->deleteCategory($request->user(), $this->stores->requireIdFor($request->user()), $draft);
+
+        return response()->json(['data' => ['deleted' => true]]);
+    }
+
+    public function confirmCatalog(Request $request): JsonResponse
+    {
+        return response()->json(['data' => $this->catalog->confirm(
+            $request->user(),
+            $this->stores->requireIdFor($request->user()),
+        )]);
+    }
+
+    public function productDrafts(Request $request): JsonResponse
+    {
+        return response()->json(['data' => $this->productDrafts->list(
+            $this->stores->requireIdFor($request->user()),
+        )]);
+    }
+
+    public function storeProductDraft(StoreMigrationProductDraftRequest $request): JsonResponse
+    {
+        return response()->json(['data' => $this->productDrafts->save(
+            $request->user(),
+            $this->stores->requireIdFor($request->user()),
+            $request->validated(),
+        )], 201);
+    }
+
+    public function updateProductDraft(StoreMigrationProductDraftRequest $request, int $draft): JsonResponse
+    {
+        return response()->json(['data' => $this->productDrafts->save(
+            $request->user(),
+            $this->stores->requireIdFor($request->user()),
+            $request->validated(),
+            $draft,
+        )]);
+    }
+
+    public function deleteProductDraft(Request $request, int $draft): JsonResponse
+    {
+        $this->productDrafts->delete($request->user(), $this->stores->requireIdFor($request->user()), $draft);
+
+        return response()->json(['data' => ['deleted' => true]]);
     }
 
     public function stockLines(Request $request): JsonResponse

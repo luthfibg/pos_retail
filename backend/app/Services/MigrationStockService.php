@@ -28,8 +28,11 @@ class MigrationStockService
             $term = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], (string) $filters['q']);
             $query->where(function ($builder) use ($term): void {
                 $builder->where('products.name', 'like', "%{$term}%")
+                    ->orWhere('draft_products.name', 'like', "%{$term}%")
                     ->orWhere('products.sku', 'like', "%{$term}%")
-                    ->orWhere('products.barcode', 'like', "{$term}%");
+                    ->orWhere('draft_products.sku', 'like', "%{$term}%")
+                    ->orWhere('products.barcode', 'like', "{$term}%")
+                    ->orWhere('draft_products.barcode', 'like', "{$term}%");
             });
         }
 
@@ -45,11 +48,19 @@ class MigrationStockService
         $lines = DB::table('data_migration_stock_lines')->where('migration_id', $migrationId);
 
         $lineCount = (int) (clone $lines)->count();
-        $productCount = (int) (clone $lines)->distinct()->count('product_id');
+        $productKeys = DB::table('data_migration_stock_lines')
+            ->where('migration_id', $migrationId)
+            ->get(['product_id', 'draft_product_id'])
+            ->map(static fn (object $line): string => $line->draft_product_id === null
+                ? 'product:'.$line->product_id
+                : 'draft:'.$line->draft_product_id)
+            ->unique();
+        $productCount = $productKeys->count();
         $inventoryValue = DB::table('data_migration_stock_lines as lines')
-            ->join('products', 'products.id', '=', 'lines.product_id')
+            ->leftJoin('products', 'products.id', '=', 'lines.product_id')
+            ->leftJoin('data_migration_products as draft_products', 'draft_products.id', '=', 'lines.draft_product_id')
             ->where('lines.migration_id', $migrationId)
-            ->selectRaw('COALESCE(SUM(ROUND(lines.qty * COALESCE(lines.unit_cost, products.unit_cost), 2)), 0) as inventory_value')
+            ->selectRaw('COALESCE(SUM(ROUND(lines.qty * COALESCE(lines.unit_cost, products.unit_cost, draft_products.unit_cost), 2)), 0) as inventory_value')
             ->value('inventory_value');
 
         $activeProductsWithoutLines = DB::table('products')
@@ -114,7 +125,8 @@ class MigrationStockService
             }
 
             $item = [
-                'product_id' => (int) $line->product_id,
+                'product_id' => $line->product_id === null ? null : (int) $line->product_id,
+                'draft_product_id' => $line->draft_product_id === null ? null : (int) $line->draft_product_id,
                 'qty' => $changes['qty'] ?? (string) $line->qty,
                 'unit_cost' => array_key_exists('unit_cost', $changes)
                     ? $changes['unit_cost']
@@ -290,7 +302,8 @@ class MigrationStockService
             ->lockForUpdate()
             ->get();
         $items = $lines->map(fn (object $line, int $index): array => [
-            'product_id' => (int) $line->product_id,
+            'product_id' => $line->product_id === null ? null : (int) $line->product_id,
+            'draft_product_id' => $line->draft_product_id === null ? null : (int) $line->draft_product_id,
             'qty' => (string) $line->qty,
             'unit_cost' => $line->unit_cost === null ? null : (string) $line->unit_cost,
             'expiry_date' => $line->expiry_date,
@@ -314,6 +327,9 @@ class MigrationStockService
         $documents = [];
         foreach (array_chunk($items, 200) as $chunk) {
             $postingItems = array_map(static function (array $item): array {
+                if ($item['product_id'] === null) {
+                    throw new LogicException('A migration product must be materialized before its opening stock is posted.');
+                }
                 $posting = [
                     'product_id' => $item['product_id'],
                     'qty' => $item['qty'],
@@ -346,24 +362,26 @@ class MigrationStockService
     private function lineQuery(int $migrationId): Builder
     {
         return DB::table('data_migration_stock_lines as lines')
-            ->join('products', 'products.id', '=', 'lines.product_id')
+            ->leftJoin('products', 'products.id', '=', 'lines.product_id')
+            ->leftJoin('data_migration_products as draft_products', 'draft_products.id', '=', 'lines.draft_product_id')
             ->where('lines.migration_id', $migrationId)
             ->select([
                 'lines.id',
                 'lines.product_id',
+                'lines.draft_product_id',
                 'lines.qty',
                 'lines.unit_cost',
                 'lines.expiry_date',
                 'lines.created_at',
-                'products.sku',
-                'products.barcode',
-                'products.name',
-                'products.unit_name',
-                'products.track_expiry',
-                'products.status as product_status',
-                'products.unit_cost as product_unit_cost',
             ])
-            ->selectRaw('CAST(ROUND(lines.qty * COALESCE(lines.unit_cost, products.unit_cost), 2) AS CHAR) as line_total');
+            ->selectRaw('COALESCE(draft_products.sku, products.sku) as sku')
+            ->selectRaw('COALESCE(draft_products.barcode, products.barcode) as barcode')
+            ->selectRaw('COALESCE(draft_products.name, products.name) as name')
+            ->selectRaw('COALESCE(draft_products.unit_name, products.unit_name) as unit_name')
+            ->selectRaw('COALESCE(draft_products.track_expiry, products.track_expiry, 0) as track_expiry')
+            ->selectRaw('COALESCE(products.status, \'active\') as product_status')
+            ->selectRaw('COALESCE(products.unit_cost, draft_products.unit_cost) as product_unit_cost')
+            ->selectRaw('CAST(ROUND(lines.qty * COALESCE(lines.unit_cost, products.unit_cost, draft_products.unit_cost), 2) AS CHAR) as line_total');
     }
 
     /** @return array<string, mixed> */
@@ -371,14 +389,15 @@ class MigrationStockService
     {
         return [
             'id' => (int) $line->id,
-            'product_id' => (int) $line->product_id,
+            'product_id' => $line->product_id === null ? null : (int) $line->product_id,
+            'draft_product_id' => $line->draft_product_id === null ? null : (int) $line->draft_product_id,
             'qty' => (string) $line->qty,
             'unit_cost' => $line->unit_cost === null ? null : (string) $line->unit_cost,
             'expiry_date' => $line->expiry_date,
             'line_total' => $this->normalizeMoney((string) $line->line_total),
             'created_at' => $line->created_at,
             'product' => [
-                'id' => (int) $line->product_id,
+                'id' => $line->product_id === null ? -((int) $line->draft_product_id) : (int) $line->product_id,
                 'sku' => $line->sku,
                 'barcode' => $line->barcode,
                 'name' => $line->name,
@@ -402,10 +421,10 @@ class MigrationStockService
         string $prefix,
         array $ignoreLineIds = [],
     ): array {
-        $productIds = array_values(array_unique(array_map(
-            static fn (array $item): int => (int) $item['product_id'],
+        $productIds = array_values(array_unique(array_filter(array_map(
+            static fn (array $item): ?int => isset($item['product_id']) ? (int) $item['product_id'] : null,
             $items,
-        )));
+        ))));
         sort($productIds);
         $products = DB::table('products')
             ->where('store_id', $storeId)
@@ -413,6 +432,18 @@ class MigrationStockService
             ->orderBy('id')
             ->lockForUpdate()
             ->get(['id', 'sku', 'barcode', 'name', 'unit_name', 'track_expiry', 'status', 'unit_cost'])
+            ->keyBy('id');
+        $draftProductIds = array_values(array_unique(array_filter(array_map(
+            static fn (array $item): ?int => isset($item['draft_product_id']) ? (int) $item['draft_product_id'] : null,
+            $items,
+        ))));
+        sort($draftProductIds);
+        $draftProducts = DB::table('data_migration_products')
+            ->where('migration_id', $migrationId)
+            ->whereIn('id', $draftProductIds)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id', 'product_id', 'sku', 'barcode', 'name', 'unit_name', 'track_expiry', 'unit_cost'])
             ->keyBy('id');
         $operationalProductIds = DB::table('inventory_movements')
             ->where('store_id', $storeId)
@@ -427,10 +458,13 @@ class MigrationStockService
         $existing = DB::table('data_migration_stock_lines')
             ->where('migration_id', $migrationId)
             ->when($ignoreLineIds !== [], fn ($query) => $query->whereNotIn('id', $ignoreLineIds))
-            ->get(['id', 'product_id', 'expiry_date']);
+            ->get(['id', 'product_id', 'draft_product_id', 'expiry_date']);
         $seen = [];
         foreach ($existing as $line) {
-            $seen[$this->uniqueKey((int) $line->product_id, $line->expiry_date)] = true;
+            $productKey = $line->draft_product_id === null
+                ? 'product:'.$line->product_id
+                : 'draft:'.$line->draft_product_id;
+            $seen[$this->uniqueKey($productKey, $line->expiry_date)] = true;
         }
 
         $errors = [];
@@ -440,18 +474,24 @@ class MigrationStockService
         foreach ($items as $index => $item) {
             $rowIndex = (int) ($item['_index'] ?? $index);
             $lineNumber = isset($item['line']) ? (int) $item['line'] : null;
-            $productId = (int) $item['product_id'];
-            $product = $products->get($productId);
-
-            if ($product === null) {
+            $productId = isset($item['product_id']) ? (int) $item['product_id'] : null;
+            $draftProductId = isset($item['draft_product_id']) ? (int) $item['draft_product_id'] : null;
+            $product = $productId === null ? null : $products->get($productId);
+            $draftProduct = $draftProductId === null ? null : $draftProducts->get($draftProductId);
+            if (($productId === null && $draftProductId === null) || ($productId !== null && $product === null) || ($draftProductId !== null && $draftProduct === null)) {
                 $this->addError($errors, "{$prefix}.{$rowIndex}.product_id", 'Produk tidak ditemukan.', $lineNumber);
 
                 continue;
             }
-            if ($product->status !== 'active') {
+            if ($draftProduct !== null && $productId !== null && (int) $draftProduct->product_id !== $productId) {
+                $this->addError($errors, "{$prefix}.{$rowIndex}.product_id", 'Referensi produk draft tidak sesuai.', $lineNumber);
+
+                continue;
+            }
+            if ($draftProduct === null && $product->status !== 'active') {
                 $this->addError($errors, "{$prefix}.{$rowIndex}.product_id", "Produk {$product->name} tidak aktif.", $lineNumber);
             }
-            if (isset($operationalProductIds[$productId])) {
+            if ($productId !== null && isset($operationalProductIds[$productId])) {
                 $this->addError(
                     $errors,
                     "{$prefix}.{$rowIndex}.product_id",
@@ -459,13 +499,15 @@ class MigrationStockService
                     $lineNumber,
                 );
             }
+            $productName = $draftProduct?->name ?? $product?->name ?? 'produk';
+            $trackExpiry = (bool) ($draftProduct?->track_expiry ?? $product?->track_expiry ?? false);
 
             $expiryDate = $item['expiry_date'] ?? null;
             $expiryDate = $expiryDate === '' ? null : $expiryDate;
-            if ((bool) $product->track_expiry && $expiryDate === null) {
-                $this->addError($errors, "{$prefix}.{$rowIndex}.expiry_date", "Tanggal kedaluwarsa wajib untuk {$product->name}.", $lineNumber);
-            } elseif (! (bool) $product->track_expiry && $expiryDate !== null) {
-                $this->addError($errors, "{$prefix}.{$rowIndex}.expiry_date", "Produk {$product->name} tidak melacak tanggal kedaluwarsa.", $lineNumber);
+            if ($trackExpiry && $expiryDate === null) {
+                $this->addError($errors, "{$prefix}.{$rowIndex}.expiry_date", "Tanggal kedaluwarsa wajib untuk {$productName}.", $lineNumber);
+            } elseif (! $trackExpiry && $expiryDate !== null) {
+                $this->addError($errors, "{$prefix}.{$rowIndex}.expiry_date", "Produk {$productName} tidak melacak tanggal kedaluwarsa.", $lineNumber);
             }
             if ($expiryDate !== null && $expiryDate < $today) {
                 $this->addError(
@@ -476,7 +518,8 @@ class MigrationStockService
                 );
             }
 
-            $key = $this->uniqueKey($productId, $expiryDate);
+            $productKey = $draftProductId === null ? 'product:'.$productId : 'draft:'.$draftProductId;
+            $key = $this->uniqueKey($productKey, $expiryDate);
             if (isset($seen[$key])) {
                 $this->addError($errors, "{$prefix}.{$rowIndex}.expiry_date", 'Produk dan tanggal kedaluwarsa sudah tercatat.', $lineNumber);
             }
@@ -491,12 +534,13 @@ class MigrationStockService
 
             $normalized[] = [
                 'product_id' => $productId,
+                'draft_product_id' => $draftProductId,
                 'qty' => Decimal::qtyString(Decimal::qty((string) $item['qty'])),
                 'unit_cost' => $unitCost,
                 'expiry_date' => $expiryDate,
                 '_index' => $rowIndex,
                 'line' => $lineNumber,
-                '_fallback_unit_cost' => (string) $product->unit_cost,
+                '_fallback_unit_cost' => (string) ($draftProduct?->unit_cost ?? $product?->unit_cost ?? '0'),
             ];
         }
 
@@ -664,6 +708,7 @@ class MigrationStockService
             $ids[] = (int) DB::table('data_migration_stock_lines')->insertGetId([
                 'migration_id' => $migrationId,
                 'product_id' => $item['product_id'],
+                'draft_product_id' => $item['draft_product_id'] ?? null,
                 'qty' => $item['qty'],
                 'unit_cost' => $item['unit_cost'],
                 'expiry_date' => $item['expiry_date'],
@@ -731,9 +776,9 @@ class MigrationStockService
         );
     }
 
-    private function uniqueKey(int $productId, ?string $expiryDate): string
+    private function uniqueKey(string $productKey, ?string $expiryDate): string
     {
-        return $productId.'|'.($expiryDate ?? '<none>');
+        return $productKey.'|'.($expiryDate ?? '<none>');
     }
 
     /** @param array<string, list<string>> $errors */

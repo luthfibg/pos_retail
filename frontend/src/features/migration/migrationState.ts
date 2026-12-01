@@ -2,6 +2,7 @@ import type { MigrationStage, MigrationStageKey, MigrationStatusCode } from '@/l
 
 const STAGE_PATH: Record<MigrationStageKey, string> = {
   cash: '/migration/cash',
+  catalog: '/migration/catalog',
   stock: '/migration/stock',
   receivables: '/migration/receivables',
   summary: '/migration/summary',

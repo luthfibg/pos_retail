@@ -36,6 +36,7 @@ const FinancialPage = lazy(() => import('@/features/finance/FinancialPage').then
 const MigrationLayout = lazy(() => import('@/features/migration/MigrationLayout').then((module) => ({ default: module.MigrationLayout })));
 const MigrationRedirect = lazy(() => import('@/features/migration/MigrationLayout').then((module) => ({ default: module.MigrationRedirect })));
 const CashStage = lazy(() => import('@/features/migration/MigrationStages').then((module) => ({ default: module.CashStage })));
+const CatalogStage = lazy(() => import('@/features/migration/MigrationCatalogStage').then((module) => ({ default: module.MigrationCatalogStage })));
 const StockStage = lazy(() => import('@/features/migration/MigrationStages').then((module) => ({ default: module.StockStage })));
 const ReceivablesStage = lazy(() => import('@/features/migration/MigrationReceivablesStage').then((module) => ({ default: module.MigrationReceivablesStage })));
 const SummaryStage = lazy(() => import('@/features/migration/MigrationStages').then((module) => ({ default: module.SummaryStage })));
@@ -179,6 +180,7 @@ export const router = createBrowserRouter([
               children: [
                 { index: true, element: <LazyPage><MigrationRedirect /></LazyPage> },
                 { path: 'cash', element: <LazyPage><CashStage /></LazyPage> },
+                { path: 'catalog', element: <LazyPage><CatalogStage /></LazyPage> },
                 { path: 'stock', element: <LazyPage><StockStage /></LazyPage> },
                 { path: 'receivables', element: <LazyPage><ReceivablesStage /></LazyPage> },
                 { path: 'summary', element: <LazyPage><SummaryStage /></LazyPage> },

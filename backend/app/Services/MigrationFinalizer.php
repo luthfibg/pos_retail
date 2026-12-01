@@ -12,6 +12,8 @@ class MigrationFinalizer
 {
     public function __construct(
         private MigrationService $migration,
+        private MigrationCatalogService $catalog,
+        private MigrationProductDraftService $productDrafts,
         private MigrationStockService $stock,
         private MigrationReceivableService $receivables,
         private FinancialService $financial,
@@ -28,11 +30,14 @@ class MigrationFinalizer
     {
         $status = $this->migration->status($actor, $storeId);
         $migration = DB::table('data_migrations')->where('store_id', $storeId)->first();
-        $cash = $status['stages'][0];
-        $stockStage = $status['stages'][1];
-        $receivableStage = $status['stages'][2];
+        $stages = collect($status['stages'])->keyBy('key');
+        $cash = $stages['cash'];
+        $catalogStage = $stages['catalog'];
+        $stockStage = $stages['stock'];
+        $receivableStage = $stages['receivables'];
         $stock = $this->stock->summary($storeId);
         $receivables = $this->receivables->summary($storeId);
+        $catalog = $this->catalog->list($storeId);
         $snapshot = $migration?->summary === null
             ? null
             : json_decode((string) $migration->summary, true, 512, JSON_THROW_ON_ERROR);
@@ -45,6 +50,11 @@ class MigrationFinalizer
                 'state' => $cash['state'],
                 'amount' => $cash['amount'],
                 'registers' => $cash['cash_registers'],
+            ],
+            'catalog' => [
+                'state' => $catalogStage['state'],
+                'suppliers' => count($catalog['suppliers']),
+                'categories' => count($catalog['categories']),
             ],
             'stock' => [
                 'state' => $stockStage['state'],
@@ -94,6 +104,8 @@ class MigrationFinalizer
             }
 
             $cutoverDate = Carbon::now('Asia/Jakarta')->toDateString();
+            $catalogDraftIds = $this->catalog->postDrafts($actor, $storeId, (int) $migration->id);
+            $productIds = $this->productDrafts->postDrafts($actor, $storeId, (int) $migration->id);
             $previousProductCosts = $this->migrationProductCosts((int) $migration->id);
             $stock = $this->stock->postStock($actor, $storeId, (int) $migration->id);
             $postedProductCosts = $this->productCosts(array_keys($previousProductCosts));
@@ -146,6 +158,11 @@ class MigrationFinalizer
             $summary = [
                 'reset_tracking_version' => 1,
                 'cutover_date' => $cutoverDate,
+                'catalog' => [
+                    'supplier_count' => count($catalogDraftIds['supplier_ids']),
+                    'category_count' => count($catalogDraftIds['category_ids']),
+                    'new_product_count' => count($productIds),
+                ],
                 'cash' => [
                     'amount' => $cashAmount,
                     'ledger_entry_id' => $cashLedgerEntryId,

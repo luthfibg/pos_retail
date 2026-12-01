@@ -11,7 +11,8 @@ class MigrationService
 {
     public const STAGES = [
         ['key' => 'cash', 'label' => 'Saldo Awal'],
-        ['key' => 'stock', 'label' => 'Stok Awal'],
+        ['key' => 'catalog', 'label' => 'Supplier & Kategori'],
+        ['key' => 'stock', 'label' => 'Produk & Stok Awal'],
         ['key' => 'receivables', 'label' => 'Piutang Debitur'],
         ['key' => 'summary', 'label' => 'Kesimpulan'],
     ];
@@ -50,6 +51,10 @@ class MigrationService
         $stockLineCount = $migration === null
             ? 0
             : (int) DB::table('data_migration_stock_lines')->where('migration_id', $migration->id)->count();
+        $catalogDraftCount = $migration === null
+            ? 0
+            : (int) DB::table('data_migration_suppliers')->where('migration_id', $migration->id)->count()
+                + (int) DB::table('data_migration_categories')->where('migration_id', $migration->id)->count();
         $receivableLineCount = $migration === null
             ? 0
             : (int) DB::table('data_migration_receivable_lines')->where('migration_id', $migration->id)->count();
@@ -69,8 +74,15 @@ class MigrationService
             'accessible' => $accessible,
             'started_at' => $accessible ? $migration?->started_at : null,
             'completed_at' => $accessible ? $migration?->completed_at : null,
-            'stages' => array_map(static function (array $stage) use ($migration, $stockLineCount, $receivableLineCount, $cashRegisters): array {
+            'stages' => array_map(static function (array $stage) use ($migration, $stockLineCount, $catalogDraftCount, $receivableLineCount, $cashRegisters): array {
                 if ($stage['key'] !== 'cash') {
+                    if ($stage['key'] === 'catalog') {
+                        return $stage + [
+                            'state' => $migration?->catalog_confirmed_at !== null
+                                ? 'confirmed'
+                                : ($catalogDraftCount > 0 ? 'draft' : 'empty'),
+                        ];
+                    }
                     if ($stage['key'] === 'stock') {
                         return $stage + [
                             'state' => $migration?->stock_confirmed_at !== null
@@ -151,6 +163,9 @@ class MigrationService
 
         if ($migration === null || $migration->cash_confirmed_at === null) {
             $blockers[] = ['code' => 'stage_cash_unconfirmed', 'message' => 'Konfirmasi tahap Saldo Awal Kas Besar.'];
+        }
+        if ($migration === null || $migration->catalog_confirmed_at === null) {
+            $blockers[] = ['code' => 'stage_catalog_unconfirmed', 'message' => 'Konfirmasi tahap Supplier & Kategori.'];
         }
         if ($migration === null || $migration->stock_confirmed_at === null) {
             $blockers[] = ['code' => 'stage_stock_unconfirmed', 'message' => 'Konfirmasi tahap Stok Awal.'];
@@ -272,6 +287,7 @@ class MigrationService
                     'cash_note' => null,
                     'cash_confirmed_at' => null,
                     'cash_register_amounts' => null,
+                    'catalog_confirmed_at' => null,
                     'stock_confirmed_at' => null,
                     'receivables_confirmed_at' => null,
                 ]);

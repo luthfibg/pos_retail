@@ -31,6 +31,11 @@ import type {
   OpnameLastStatus,
   MigrationStatus,
   MigrationCashInput,
+  MigrationCatalogDraftCategory,
+  MigrationCatalogDraftSupplier,
+  MigrationCatalogDrafts,
+  MigrationProductDraft,
+  MigrationProductDraftInput,
   MigrationStockLine,
   MigrationStockLineInput,
   MigrationStockSummary,
@@ -75,6 +80,31 @@ export const migrationApi = {
     api<{ data: MigrationStage }>('/migration/cash', { method: 'PUT', body: input }).then((r) => r.data),
   confirmCash: () =>
     api<{ data: MigrationStage }>('/migration/cash/confirm', { method: 'POST' }).then((r) => r.data),
+  catalogDrafts: () => api<{ data: MigrationCatalogDrafts }>('/migration/catalog').then((r) => r.data),
+  saveCatalogSupplier: (input: Omit<MigrationCatalogDraftSupplier, 'id'>, id?: number) =>
+    api<{ data: MigrationCatalogDraftSupplier }>(id ? `/migration/catalog/suppliers/${id}` : '/migration/catalog/suppliers', {
+      method: id ? 'PATCH' : 'POST',
+      body: input,
+    }).then((r) => r.data),
+  deleteCatalogSupplier: (id: number) =>
+    api<{ data: { deleted: boolean } }>(`/migration/catalog/suppliers/${id}`, { method: 'DELETE' }).then((r) => r.data),
+  saveCatalogCategory: (input: Omit<MigrationCatalogDraftCategory, 'id'>, id?: number) =>
+    api<{ data: MigrationCatalogDraftCategory }>(id ? `/migration/catalog/categories/${id}` : '/migration/catalog/categories', {
+      method: id ? 'PATCH' : 'POST',
+      body: input,
+    }).then((r) => r.data),
+  deleteCatalogCategory: (id: number) =>
+    api<{ data: { deleted: boolean } }>(`/migration/catalog/categories/${id}`, { method: 'DELETE' }).then((r) => r.data),
+  confirmCatalog: () =>
+    api<{ data: { state: 'confirmed'; confirmed_at: string } }>('/migration/catalog/confirm', { method: 'POST' }).then((r) => r.data),
+  productDrafts: () => api<{ data: MigrationProductDraft[] }>('/migration/product-drafts').then((r) => r.data),
+  saveProductDraft: (input: MigrationProductDraftInput, id?: number) =>
+    api<{ data: MigrationProductDraft }>(id ? `/migration/product-drafts/${id}` : '/migration/product-drafts', {
+      method: id ? 'PATCH' : 'POST',
+      body: input,
+    }).then((r) => r.data),
+  deleteProductDraft: (id: number) =>
+    api<{ data: { deleted: boolean } }>(`/migration/product-drafts/${id}`, { method: 'DELETE' }).then((r) => r.data),
   stockLines: (filters: { q?: string; page?: number; per_page?: number } = {}) =>
     api<Paginated<MigrationStockLine>>('/migration/stock-lines', { query: filters }),
   stockSummary: () => api<{ data: MigrationStockSummary }>('/migration/stock/summary').then((r) => r.data),

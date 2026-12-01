@@ -91,7 +91,7 @@ class MigrationReceivablesTest extends SeededTestCase
             ->assertJsonPath('data.amount', '200.00');
         $this->getJson('/api/migration/status')
             ->assertOk()
-            ->assertJsonPath('data.stages.2.state', 'draft');
+            ->assertJsonPath('data.stages.3.state', 'draft');
 
         $this->deleteJson("/api/migration/receivable-lines/{$lineId}")
             ->assertOk()
@@ -226,7 +226,7 @@ class MigrationReceivablesTest extends SeededTestCase
         ])->assertCreated();
         $this->getJson('/api/migration/status')
             ->assertOk()
-            ->assertJsonPath('data.stages.2.state', 'draft');
+            ->assertJsonPath('data.stages.3.state', 'draft');
 
         try {
             DB::transaction(fn () => app(MigrationReceivableService::class)->postReceivables(

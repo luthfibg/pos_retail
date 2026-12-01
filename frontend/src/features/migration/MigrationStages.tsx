@@ -30,6 +30,7 @@ const emptyOwnerCredentials = (): OwnerCredentials => ({
 
 function blockerPath(code: string): string | null {
   if (code === 'stage_cash_unconfirmed') return '/migration/cash';
+  if (code === 'stage_catalog_unconfirmed') return '/migration/catalog';
   if (code === 'stage_stock_unconfirmed') return '/migration/stock';
   if (code === 'stage_receivables_unconfirmed') return '/migration/receivables';
   if (code === 'owner_not_set') return '/settings#purchase-order-owner';
@@ -41,7 +42,7 @@ function SummaryValues({ summary }: { summary: MigrationSummary }) {
   const registersWithAmounts = summary.cash.registers.filter((register) => register.amount !== null);
 
   return (
-    <dl className="grid gap-3 text-sm sm:grid-cols-3">
+    <dl className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
       <div className="rounded-md bg-slate-50 p-3">
         <dt className="text-slate-600">Saldo Kas Besar · {migrationStageIndicator(summary.cash.state)}</dt>
         <dd className="mt-1 font-semibold tabular-nums">{formatRupiah(summary.cash.amount)}</dd>
@@ -50,6 +51,10 @@ function SummaryValues({ summary }: { summary: MigrationSummary }) {
             {register.name}: {formatRupiah(register.amount)}
           </dd>
         ))}
+      </div>
+      <div className="rounded-md bg-slate-50 p-3">
+        <dt className="text-slate-600">Supplier & Kategori · {migrationStageIndicator(summary.catalog.state)}</dt>
+        <dd className="mt-1 font-semibold">{formatQty(String(summary.catalog.suppliers))} supplier · {formatQty(String(summary.catalog.categories))} kategori</dd>
       </div>
       <div className="rounded-md bg-slate-50 p-3">
         <dt className="text-slate-600">Stok Awal · {migrationStageIndicator(summary.stock.state)}</dt>
@@ -350,7 +355,7 @@ export function SummaryStage() {
       <ErrorNotice error={summaryQuery.error} />
       {status.status === 'not_started' ? (
         <div className="space-y-3">
-          <p className="text-sm text-slate-600">Mulai migrasi untuk mengisi saldo kas, stok awal, dan piutang.</p>
+          <p className="text-sm text-slate-600">Mulai migrasi untuk menyiapkan saldo awal, supplier, kategori, produk, stok, dan piutang.</p>
           <ErrorNotice error={startError} />
           <div className="flex flex-wrap gap-2">
             <button
@@ -373,7 +378,7 @@ export function SummaryStage() {
                 Selesai pada {summary.snapshot?.cutover_date ?? '—'}. Data hasil migrasi sudah diposting dan hanya-baca.
               </p>
               {summary.snapshot && (
-                <dl className="grid gap-3 text-sm sm:grid-cols-3">
+                <dl className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
                   <div className="rounded-md bg-slate-50 p-3">
                     <dt className="text-slate-600">Kas diposting</dt>
                     <dd className="mt-1 font-semibold">{formatRupiah(summary.snapshot.cash.amount)}</dd>
@@ -383,6 +388,15 @@ export function SummaryStage() {
                       </dd>
                     ))}
                   </div>
+                  {summary.snapshot.catalog && (
+                    <div className="rounded-md bg-slate-50 p-3">
+                      <dt className="text-slate-600">Master data diposting</dt>
+                      <dd className="mt-1 font-semibold">
+                        {formatQty(String(summary.snapshot.catalog.supplier_count))} supplier · {formatQty(String(summary.snapshot.catalog.category_count))} kategori
+                      </dd>
+                      <dd className="text-xs text-slate-500">{formatQty(String(summary.snapshot.catalog.new_product_count))} produk baru</dd>
+                    </div>
+                  )}
                   <div className="rounded-md bg-slate-50 p-3">
                     <dt className="text-slate-600">Stok diposting</dt>
                     <dd className="mt-1 font-semibold">{formatQty(String(summary.snapshot.stock.product_count))} produk · {formatRupiah(summary.snapshot.stock.inventory_value)}</dd>

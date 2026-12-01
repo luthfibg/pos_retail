@@ -23,6 +23,14 @@ describe('migration stage navigation', () => {
       .toBe('/migration/summary');
   });
 
+  it('routes an unconfirmed catalog stage to its new tab', () => {
+    expect(firstIncompleteMigrationPath([
+      { key: 'cash', label: 'Saldo Awal', state: 'confirmed' },
+      { key: 'catalog', label: 'Supplier & Kategori', state: 'draft' },
+      { key: 'stock', label: 'Produk & Stok Awal', state: 'empty' },
+    ])).toBe('/migration/catalog');
+  });
+
   it('opens Kesimpulan before migration starts so start and remove actions are available', () => {
     const stages: MigrationStage[] = [
       { key: 'cash', label: 'Saldo Awal', state: 'empty' },

@@ -9,6 +9,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use LogicException;
 
 /**
  * Master produk. Aturan utama:
@@ -167,6 +168,148 @@ class ProductService
         }
 
         return $this->find($storeId, $id);
+    }
+
+    /**
+     * Create a product from the migration draft after the Owner has authorized finalization.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function createForMigration(User $actor, int $storeId, int $migrationId, array $data): array
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new LogicException('Migration products must be created inside the finalization transaction.');
+        }
+
+        $min = $data['min_stock'] ?? '0';
+        $critical = $data['critical_stock'] ?? '0';
+        $this->assertThresholds((float) $min, (float) $critical);
+        $supplierIds = $this->validatedSupplierIds($storeId, $data['supplier_ids'] ?? []);
+
+        try {
+            $id = (int) DB::table('products')->insertGetId([
+                'store_id' => $storeId,
+                'sku' => $data['sku'] ?: $this->generateSku($storeId),
+                'barcode' => $data['barcode'] ?: $this->generateBarcode($storeId),
+                'name' => $data['name'],
+                'category_id' => $data['category_id'] ?? null,
+                'unit_name' => $data['unit_name'],
+                'track_expiry' => ! empty($data['track_expiry']) ? 1 : 0,
+                'sell_price' => $data['sell_price'],
+                'unit_cost' => $data['unit_cost'],
+                'min_stock' => $min,
+                'critical_stock' => $critical,
+                'restock_quantity' => $data['restock_quantity'] ?? '0.000',
+                'status' => 'active',
+                'created_by' => (int) $actor->getKey(),
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages([
+                'sku' => ['SKU atau barcode sudah digunakan produk lain.'],
+            ]);
+        }
+
+        $this->replaceSuppliers($id, $supplierIds);
+        DB::table('price_history')->insert([
+            'product_id' => $id,
+            'old_price' => null,
+            'new_price' => $data['sell_price'],
+            'changed_by' => (int) $actor->getKey(),
+        ]);
+        $this->audit->log(
+            'product.create',
+            'product',
+            $id,
+            after: [
+                'name' => $data['name'],
+                'status' => 'active',
+                'sell_price' => $data['sell_price'],
+                'unit_cost' => $data['unit_cost'],
+                'supplier_ids' => $supplierIds,
+                'migration_id' => $migrationId,
+            ],
+            actorId: (int) $actor->getKey(),
+            storeId: $storeId,
+        );
+
+        return $this->find($storeId, $id);
+    }
+
+    /**
+     * Update a product retained for a reset-and-retry migration.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function updateForMigration(User $actor, int $storeId, int $migrationId, int $productId, array $data): array
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new LogicException('Migration products must be updated inside the finalization transaction.');
+        }
+
+        $product = DB::table('products')
+            ->where('store_id', $storeId)
+            ->where('id', $productId)
+            ->lockForUpdate()
+            ->first();
+        abort_if($product === null, 404, 'Produk migrasi tidak ditemukan.');
+
+        $supplierIds = $this->validatedSupplierIds($storeId, $data['supplier_ids'] ?? []);
+        $min = $data['min_stock'] ?? '0';
+        $critical = $data['critical_stock'] ?? '0';
+        $this->assertThresholds((float) $min, (float) $critical);
+        $newSku = $data['sku'] ?: (string) $product->sku;
+        $newBarcode = $data['barcode'] ?: (string) $product->barcode;
+        if ($newSku !== $product->sku && DB::table('products')->where('store_id', $storeId)->where('sku', $newSku)->exists()) {
+            throw ValidationException::withMessages(['sku' => ['SKU sudah digunakan produk lain.']]);
+        }
+        if ($newBarcode !== $product->barcode && DB::table('products')->where('barcode', $newBarcode)->exists()) {
+            throw ValidationException::withMessages(['barcode' => ['Barcode sudah digunakan produk lain.']]);
+        }
+
+        DB::table('products')->where('id', $productId)->update([
+            'sku' => $newSku,
+            'barcode' => $newBarcode,
+            'name' => $data['name'],
+            'category_id' => $data['category_id'] ?? null,
+            'unit_name' => $data['unit_name'],
+            'track_expiry' => ! empty($data['track_expiry']) ? 1 : 0,
+            'sell_price' => $data['sell_price'],
+            'unit_cost' => $data['unit_cost'],
+            'min_stock' => $min,
+            'critical_stock' => $critical,
+            'restock_quantity' => $data['restock_quantity'] ?? '0.000',
+            'status' => 'active',
+        ]);
+        $this->replaceSuppliers($productId, $supplierIds);
+
+        if ($this->differs($product->sell_price, $data['sell_price'])) {
+            DB::table('price_history')->insert([
+                'product_id' => $productId,
+                'old_price' => $product->sell_price,
+                'new_price' => $data['sell_price'],
+                'changed_by' => (int) $actor->getKey(),
+            ]);
+        }
+        $this->audit->log(
+            'product.update',
+            'product',
+            $productId,
+            before: ['migration_id' => $migrationId],
+            after: [
+                'name' => $data['name'],
+                'status' => 'active',
+                'sell_price' => $data['sell_price'],
+                'unit_cost' => $data['unit_cost'],
+                'supplier_ids' => $supplierIds,
+                'migration_id' => $migrationId,
+            ],
+            actorId: (int) $actor->getKey(),
+            storeId: $storeId,
+        );
+
+        return $this->find($storeId, $productId);
     }
 
     /**
