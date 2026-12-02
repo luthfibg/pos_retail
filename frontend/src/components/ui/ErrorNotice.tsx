@@ -6,7 +6,9 @@ export function ErrorNotice({ error }: { error: unknown }) {
     ? error.code === 'stock_locked_by_opname' && error.lockedProducts?.length
       ? formatStockLockMessage(error.lockedProducts)
       : error.firstError()
-    : 'Terjadi kesalahan tak terduga.';
+    : error instanceof Error && error.message.trim()
+      ? error.message
+      : 'Terjadi kesalahan tak terduga.';
   return (
     <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
       {msg}

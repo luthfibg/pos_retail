@@ -150,7 +150,7 @@ function validDate(value: string): boolean {
 function normalizeProductExpiryDate(value: string): string | null {
   if (validDate(value)) return value;
 
-  const match = /^(\d{1,2})([/-])(\d{1,2})\2(\d{2})$/.exec(value);
+  const match = /^(\d{1,2})([/-])(\d{1,2})\2(\d{2}|\d{4})$/.exec(value);
   if (!match) return null;
 
   const dayValue = match[1];
@@ -160,7 +160,7 @@ function normalizeProductExpiryDate(value: string): string | null {
 
   const day = dayValue.padStart(2, '0');
   const month = monthValue.padStart(2, '0');
-  const year = String(2000 + Number(yearValue));
+  const year = String(yearValue.length === 2 ? 2000 + Number(yearValue) : Number(yearValue)).padStart(4, '0');
   const normalized = `${year}-${month}-${day}`;
 
   return validDate(normalized) ? normalized : null;
@@ -357,7 +357,7 @@ export function parseMigrationProductDraftCsv(source: string): ParsedMigrationPr
     }
     const expiryDate = values.expiry_date ? normalizeProductExpiryDate(values.expiry_date) : null;
     if (values.expiry_date && !expiryDate) {
-      addError('expiry_date', 'Tanggal harus memakai format YYYY-MM-DD, DD/MM/YY, atau DD-MM-YY.');
+      addError('expiry_date', 'Tanggal harus memakai format YYYY-MM-DD, DD/MM/YY, DD-MM-YY, DD/MM/YYYY, atau DD-MM-YYYY.');
     }
     if (trackExpiry && !values.expiry_date) addError('expiry_date', 'Tanggal kedaluwarsa wajib untuk produk yang melacak kedaluwarsa.');
     if (!trackExpiry && values.expiry_date) addError('expiry_date', 'Kosongkan tanggal untuk produk yang tidak melacak kedaluwarsa.');

@@ -100,13 +100,25 @@ describe('parseMigrationProductDraftCsv', () => {
     ]);
   });
 
+  it('normalizes the four-digit day-first dates used by spreadsheet exports', () => {
+    const result = parseMigrationProductDraftCsv(
+      `${header}\n${productLine('2', '31/05/2027')}\n${productLine('3', '15-03-2027')}`,
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(result.products[0]?.stock_lines.map((line) => line.expiry_date)).toEqual([
+      '2027-05-31',
+      '2027-03-15',
+    ]);
+  });
+
   it('rejects invalid calendar dates in the supported day-first formats', () => {
     const result = parseMigrationProductDraftCsv(`${header}\n${productLine('1', '31/02/27')}`);
 
     expect(result.errors).toContainEqual({
       line: 2,
       field: 'expiry_date',
-      message: 'Tanggal harus memakai format YYYY-MM-DD, DD/MM/YY, atau DD-MM-YY.',
+      message: 'Tanggal harus memakai format YYYY-MM-DD, DD/MM/YY, DD-MM-YY, DD/MM/YYYY, atau DD-MM-YYYY.',
     });
   });
 
