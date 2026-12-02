@@ -88,6 +88,28 @@ describe('parseMigrationProductDraftCsv', () => {
     }]);
   });
 
+  it('normalizes slash and hyphen dates with two-digit years to ISO dates', () => {
+    const result = parseMigrationProductDraftCsv(
+      `${header}\n${productLine('2', '31/12/27')}\n${productLine('3', '30-01-28')}`,
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(result.products[0]?.stock_lines.map((line) => line.expiry_date)).toEqual([
+      '2027-12-31',
+      '2028-01-30',
+    ]);
+  });
+
+  it('rejects invalid calendar dates in the supported day-first formats', () => {
+    const result = parseMigrationProductDraftCsv(`${header}\n${productLine('1', '31/02/27')}`);
+
+    expect(result.errors).toContainEqual({
+      line: 2,
+      field: 'expiry_date',
+      message: 'Tanggal harus memakai format YYYY-MM-DD, DD/MM/YY, atau DD-MM-YY.',
+    });
+  });
+
   it('allows optional codes and catalog references when not provided', () => {
     const row = ';;Produk Baru;pcs;false;2500;;0;0;0;;;1;;';
     const result = parseMigrationProductDraftCsv(`${header}\n${row}`);

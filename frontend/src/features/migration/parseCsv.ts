@@ -147,6 +147,25 @@ function validDate(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+function normalizeProductExpiryDate(value: string): string | null {
+  if (validDate(value)) return value;
+
+  const match = /^(\d{1,2})([/-])(\d{1,2})\2(\d{2})$/.exec(value);
+  if (!match) return null;
+
+  const dayValue = match[1];
+  const monthValue = match[3];
+  const yearValue = match[4];
+  if (!dayValue || !monthValue || !yearValue) return null;
+
+  const day = dayValue.padStart(2, '0');
+  const month = monthValue.padStart(2, '0');
+  const year = String(2000 + Number(yearValue));
+  const normalized = `${year}-${month}-${day}`;
+
+  return validDate(normalized) ? normalized : null;
+}
+
 function parseCatalogTable(source: string, requiredHeaders: readonly string[]) {
   const text = source.replace(/^\uFEFF/, '');
   const parsed = parseRecords(text, chooseDelimiter(text));
@@ -336,7 +355,10 @@ export function parseMigrationProductDraftCsv(source: string): ParsedMigrationPr
     if (values.stock_unit_cost && !/^\d{1,12}(?:\.\d{1,4})?$/.test(values.stock_unit_cost)) {
       addError('stock_unit_cost', 'HPP lot harus nonnegatif, maksimal 4 desimal, gunakan titik desimal.');
     }
-    if (values.expiry_date && !validDate(values.expiry_date)) addError('expiry_date', 'Tanggal harus memakai format YYYY-MM-DD.');
+    const expiryDate = values.expiry_date ? normalizeProductExpiryDate(values.expiry_date) : null;
+    if (values.expiry_date && !expiryDate) {
+      addError('expiry_date', 'Tanggal harus memakai format YYYY-MM-DD, DD/MM/YY, atau DD-MM-YY.');
+    }
     if (trackExpiry && !values.expiry_date) addError('expiry_date', 'Tanggal kedaluwarsa wajib untuk produk yang melacak kedaluwarsa.');
     if (!trackExpiry && values.expiry_date) addError('expiry_date', 'Kosongkan tanggal untuk produk yang tidak melacak kedaluwarsa.');
     if (values.category_name.length > 120) addError('category_name', 'Nama kategori maksimal 120 karakter.');
@@ -385,7 +407,7 @@ export function parseMigrationProductDraftCsv(source: string): ParsedMigrationPr
       continue;
     }
 
-    const expiryKey = values.expiry_date || '<none>';
+    const expiryKey = expiryDate || '<none>';
     if (expiryDates.get(product)!.has(expiryKey)) {
       addError('expiry_date', 'Tanggal kedaluwarsa tidak boleh duplikat untuk produk yang sama.');
       continue;
@@ -397,7 +419,7 @@ export function parseMigrationProductDraftCsv(source: string): ParsedMigrationPr
       line: record.line,
       qty: values.qty,
       unit_cost: values.stock_unit_cost || null,
-      expiry_date: values.expiry_date || null,
+      expiry_date: expiryDate,
     });
   }
 
