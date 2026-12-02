@@ -14,7 +14,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * Shift kasir (satu shift aktif per kasir dan per mesin/laci).
  *  - alur: open -> counting (penjualan baru diblokir) -> closed -> reviewed
- *  - saldo awal = endapan shift sebelumnya di laci yang sama (float_kept), 0 untuk shift pertama
+ *  - saldo awal = endapan shift sebelumnya, saldo migrasi, atau kebijakan Kas Kecil tetap untuk mesin baru setelah migrasi selesai; tanpa sumber tersebut 0
  *  - kas diharapkan = saldo awal + penjualan tunai
  *  - hitung buta: selama shift berjalan, kas diharapkan hanya terlihat pemegang shift.review
  *  - selisih != 0 wajib berketerangan
@@ -72,6 +72,7 @@ class ShiftService
                     throw ValidationException::withMessages(['shift' => ['Setoran shift sebelumnya belum diserahkan. Serahkan setoran terlebih dahulu.']]);
                 }
 
+                $this->registers->initializeOpeningBalanceFromPolicy($actor, $storeId, (int) $register->id);
                 $previousFloat = Decimal::money($this->registers->openingBalance($storeId, (int) $register->id));
                 $addition = Decimal::money($addedOpeningCash ?? '0');
                 $opening = Decimal::moneyString($previousFloat + $addition);

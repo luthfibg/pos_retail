@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Support\Decimal;
+use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -11,7 +12,7 @@ use LogicException;
 
 class RegisterService
 {
-    public function __construct(private AuditLogger $audit) {}
+    public function __construct(private AuditLogger $audit, private CashDepositService $deposits) {}
 
     /** @return list<array<string, mixed>> */
     public function list(int $storeId): array
@@ -89,17 +90,82 @@ class RegisterService
             ->orderByDesc('ledger.id')
             ->first(['ledger.amount', 'ledger.occurred_at']);
 
+        $registerOpening = DB::table('fund_ledger_entries as ledger')
+            ->join('fund_accounts as fund', 'fund.id', '=', 'ledger.fund_account_id')
+            ->where('fund.store_id', $storeId)
+            ->where('fund.register_id', $registerId)
+            ->where('fund.type', 'petty_cash')
+            ->where('ledger.entry_type', 'opening_balance')
+            ->where('ledger.ref_type', 'register_initialization')
+            ->orderByDesc('ledger.id')
+            ->first(['ledger.amount', 'ledger.occurred_at']);
+        $opening = $migratedOpening;
+        if ($registerOpening !== null && (
+            $opening === null
+            || strcmp((string) $registerOpening->occurred_at, (string) $opening->occurred_at) >= 0
+        )) {
+            $opening = $registerOpening;
+        }
+
         if ($previousShift !== null && (
-            $migratedOpening === null
-            || strcmp((string) $previousShift->closed_at, (string) $migratedOpening->occurred_at) >= 0
+            $opening === null
+            || strcmp((string) $previousShift->closed_at, (string) $opening->occurred_at) >= 0
         )) {
             return Decimal::moneyString(Decimal::money((string) $previousShift->float_kept));
         }
-        if ($migratedOpening !== null) {
-            return Decimal::moneyString(Decimal::money((string) $migratedOpening->amount));
+        if ($opening !== null) {
+            return Decimal::moneyString(Decimal::money((string) $opening->amount));
+        }
+
+        $hasShiftHistory = DB::table('cash_shifts')
+            ->where('store_id', $storeId)->where('register_id', $registerId)->exists();
+        $hasOpeningLedger = DB::table('fund_ledger_entries as ledger')
+            ->join('fund_accounts as fund', 'fund.id', '=', 'ledger.fund_account_id')
+            ->where('fund.store_id', $storeId)->where('fund.register_id', $registerId)
+            ->where('fund.type', 'petty_cash')->where('ledger.entry_type', 'opening_balance')->exists();
+        if (! $hasShiftHistory && ! $hasOpeningLedger && $this->migrationIsCompleted($storeId)) {
+            return $this->deposits->fixedPettyCashFloat($storeId) ?? '0.00';
         }
 
         return '0.00';
+    }
+
+    public function initializeOpeningBalanceFromPolicy(User $actor, int $storeId, int $registerId): void
+    {
+        $amount = $this->initialFloatFromPolicy($storeId);
+        if ($amount === null) {
+            return;
+        }
+
+        $fund = DB::table('fund_accounts')
+            ->where('store_id', $storeId)->where('register_id', $registerId)
+            ->where('type', 'petty_cash')->where('is_active', true)
+            ->lockForUpdate()->first(['id']);
+        if ($fund === null) {
+            throw new LogicException('Akun Kas Kecil untuk mesin kasir belum tersedia.');
+        }
+
+        $hasShiftHistory = DB::table('cash_shifts')
+            ->where('store_id', $storeId)->where('register_id', $registerId)->exists();
+        $hasOpeningLedger = DB::table('fund_ledger_entries')
+            ->where('fund_account_id', $fund->id)->where('entry_type', 'opening_balance')->exists();
+        if ($hasShiftHistory || $hasOpeningLedger) {
+            return;
+        }
+
+        DB::table('fund_ledger_entries')->insert([
+            'fund_account_id' => $fund->id,
+            'entry_type' => 'opening_balance',
+            'amount' => $amount,
+            'ref_type' => 'register_initialization',
+            'ref_id' => $registerId,
+            'occurred_at' => Carbon::now('UTC')->format('Y-m-d H:i:s.v'),
+            'created_by' => $actor->id,
+            'note' => 'Saldo awal mesin kasir dari kebijakan jumlah tetap Kas Kecil.',
+        ]);
+        $this->audit->log('register.initial_balance', 'register', $registerId,
+            after: ['fund_account_id' => (int) $fund->id, 'amount' => $amount, 'source' => 'fixed_petty_cash_policy'],
+            storeId: $storeId, actorId: $actor->id);
     }
 
     /** @return array<string, mixed>|null */
@@ -246,5 +312,17 @@ class RegisterService
             'register_id' => $registerId,
             'is_active' => true,
         ]);
+    }
+
+    private function initialFloatFromPolicy(int $storeId): ?string
+    {
+        return $this->migrationIsCompleted($storeId)
+            ? $this->deposits->fixedPettyCashFloat($storeId)
+            : null;
+    }
+
+    private function migrationIsCompleted(int $storeId): bool
+    {
+        return DB::table('data_migrations')->where('store_id', $storeId)->value('status') === 'completed';
     }
 }

@@ -22,9 +22,7 @@ use Illuminate\Validation\ValidationException;
  */
 class CashDepositService
 {
-    public function __construct(private AuditLogger $audit, private NumberSequence $sequences)
-    {
-    }
+    public function __construct(private AuditLogger $audit, private NumberSequence $sequences) {}
 
     // ------------------------------------------------------------------ kebijakan
 
@@ -38,6 +36,16 @@ class CashDepositService
         }
 
         return $out;
+    }
+
+    public function fixedPettyCashFloat(int $storeId): ?string
+    {
+        $policy = $this->activePolicy($storeId, 'petty_cash');
+        if ($policy === null || $policy->mode !== 'fixed') {
+            return null;
+        }
+
+        return Decimal::moneyString(Decimal::money((string) $policy->fixed_amount));
     }
 
     /**

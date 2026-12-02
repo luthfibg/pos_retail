@@ -120,7 +120,7 @@ export function FloatPolicyPage({ embedded = false }: { embedded?: boolean } = {
         </fieldset>
 
         {values.mode === 'fixed' ? (
-          <Field label="Jumlah yang disisakan (Rp)" error={errors.fixedAmount ?? serverError('fixed_amount')} hint="Sisa uang lainnya akan disetorkan setelah dibulatkan sesuai aturan di bawah.">
+          <Field label="Jumlah yang disisakan (Rp)" error={errors.fixedAmount ?? serverError('fixed_amount')} hint="Sisa uang lainnya akan disetorkan setelah dibulatkan sesuai aturan di bawah. Untuk mesin kasir baru, jumlah ini menjadi saldo awal pertama.">
             <input className={`${inputCls} tabular-nums`} inputMode="decimal" value={values.fixedAmount} onChange={(event) => set('fixedAmount', event.target.value)} />
           </Field>
         ) : (
