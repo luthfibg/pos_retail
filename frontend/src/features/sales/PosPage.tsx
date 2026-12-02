@@ -321,6 +321,30 @@ export function PosPage() {
     }
   }
 
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || done || exceptionOpen || confirmPayment) return;
+
+      if (event.key === 'F2' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        event.preventDefault();
+        if (event.shiftKey) {
+          if (!event.repeat) removeLastAddedLine();
+        } else if (!event.repeat) {
+          clearCart();
+        }
+        return;
+      }
+
+      if (event.ctrlKey && event.key === 'Enter') {
+        event.preventDefault();
+        startPay();
+      }
+    };
+
+    document.addEventListener('keydown', onShortcut);
+    return () => document.removeEventListener('keydown', onShortcut);
+  }, [clearCart, confirmPayment, done, exceptionOpen, removeLastAddedLine, startPay]);
+
   const fullscreenControl = (
     <div className="flex flex-wrap items-center gap-2">
       <button
@@ -458,19 +482,6 @@ export function PosPage() {
             qtyInputRefs.current.get(lastAdded.product.id)?.focus();
           }
           return;
-        }
-        if (event.key === 'F2' && !event.ctrlKey && !event.altKey && !event.metaKey) {
-          event.preventDefault();
-          if (event.shiftKey) {
-            if (!event.repeat) removeLastAddedLine();
-          } else {
-            clearCart();
-          }
-          return;
-        }
-        if (event.ctrlKey && event.key === 'Enter' && !exceptionOpen) {
-          event.preventDefault();
-          startPay();
         }
       }}
     >

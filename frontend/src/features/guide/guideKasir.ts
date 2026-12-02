@@ -465,7 +465,7 @@ export const KASIR_SECTIONS: GuideSection[] = [
       {
         kind: 'list', title: 'Catatan',
         items: [
-          'Ctrl + ENTER dan F2 berlaku dari kolom mana pun di layar Kasir.',
+          'Ctrl + ENTER, F2, dan Shift + F2 berlaku selama halaman Kasir aktif, termasuk saat fokus tidak lagi berada di kolom input.',
           'Shift + F2 tidak berulang bila ditahan.',
           'F2, Shift + F2, dan Ctrl + ENTER tidak aktif saat transaksi diproses.',
           'Hotkey tidak aktif saat dialog Melebihi batas kredit terbuka.',
