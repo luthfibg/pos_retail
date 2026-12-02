@@ -101,7 +101,18 @@ export function MigrationStockStage() {
       )}
 
       <div className="space-y-3 rounded-md border border-slate-200 p-3">
-        <MigrationProductDrafts editable={!locked && catalogConfirmed} />
+        <MigrationProductDrafts
+          editable={!locked && catalogConfirmed}
+          importDisabledReason={
+            readOnly
+              ? 'Migrasi sudah selesai; data hanya dapat dilihat.'
+              : !catalogConfirmed
+                ? 'Konfirmasi tahap Supplier & Kategori terlebih dahulu (boleh dikosongkan) untuk mengaktifkan impor.'
+                : locked
+                  ? 'Klik Ubah pada tahap ini untuk mengaktifkan impor.'
+                  : undefined
+          }
+        />
         {!catalogConfirmed && !locked && (
           <p className="rounded-md border border-orange-200 bg-orange-50 p-3 text-sm text-orange-800">
             Konfirmasi tahap Supplier & Kategori terlebih dahulu (boleh dikosongkan) sebelum menambahkan produk.

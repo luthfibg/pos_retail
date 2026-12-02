@@ -98,7 +98,13 @@ function toInput(form: ProductForm): MigrationProductDraftInput {
   };
 }
 
-export function MigrationProductDrafts({ editable }: { editable: boolean }) {
+export function MigrationProductDrafts({
+  editable,
+  importDisabledReason,
+}: {
+  editable: boolean;
+  importDisabledReason?: string;
+}) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<ProductForm>(emptyForm);
   const [editingId, setEditingId] = useState<number | undefined>();
@@ -108,6 +114,7 @@ export function MigrationProductDrafts({ editable }: { editable: boolean }) {
   const [scanValue, setScanValue] = useState('');
   const [scanError, setScanError] = useState('');
   const [scanNotice, setScanNotice] = useState('');
+  const csvInputRef = useRef<HTMLInputElement>(null);
   const scanInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const draftsQuery = useQuery({
@@ -235,27 +242,41 @@ export function MigrationProductDrafts({ editable }: { editable: boolean }) {
     <div className="space-y-4">
       <div>
         <h3 className="font-medium">Produk baru + stok awal</h3>
-        <p className="text-sm text-slate-600">Untuk produk baru toko, isi produk dan stok awal di sini, bukan dari menu Stok Barang. Keduanya diposting bersama saat Owner menyelesaikan migrasi. Supplier dan kategori opsional.</p>
       </div>
       <ErrorNotice error={draftsQuery.error ?? catalogQuery.error ?? categoriesQuery.error ?? suppliersQuery.error ?? save.error ?? remove.error ?? previewCsv.error ?? importCsv.error} />
 
       <div className="space-y-2 rounded-md bg-slate-50 p-3">
         <div>
           <h4 className="text-sm font-medium">Impor produk & stok awal dari CSV</h4>
-          <p className="text-xs text-slate-600">Baris lot dengan SKU atau barcode yang sama digabungkan. Kategori dicocokkan berdasarkan nama; supplier berdasarkan kode, pisahkan beberapa kode dengan |.</p>
         </div>
-        <a
-          href={`data:text/csv;charset=utf-8,%EF%BB%BF${encodeURIComponent(`${migrationProductDraftCsvHeader}\r\n`)}`}
-          download="templat-produk-stok-awal.csv"
-          className="inline-block text-sm text-slate-700 underline"
-        >
-          Unduh templat CSV produk & stok awal
-        </a>
-        {editable && (
-          <label className="ml-3 inline-flex cursor-pointer items-center rounded-md border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50">
-            Pilih CSV untuk impor
-            <input type="file" accept=".csv,text/csv" className="sr-only" disabled={busy || editingId !== undefined} onChange={selectCsvFile} />
-          </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            href={`data:text/csv;charset=utf-8,%EF%BB%BF${encodeURIComponent(`${migrationProductDraftCsvHeader}\r\n`)}`}
+            download="templat-produk-stok-awal.csv"
+            className="text-sm text-slate-700 underline"
+          >
+            Unduh templat CSV produk & stok awal
+          </a>
+          <button
+            type="button"
+            disabled={!editable || busy || editingId !== undefined}
+            onClick={() => csvInputRef.current?.click()}
+            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Pilih file CSV
+          </button>
+          <input
+            ref={csvInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="sr-only"
+            disabled={!editable || busy || editingId !== undefined}
+            onChange={selectCsvFile}
+          />
+        </div>
+        {importDisabledReason && <p role="status" className="text-xs text-slate-600">{importDisabledReason}</p>}
+        {editable && editingId !== undefined && (
+          <p role="status" className="text-xs text-slate-600">Simpan atau batalkan perubahan produk sebelum mengimpor CSV.</p>
         )}
         {csvFileName && <span className="ml-2 text-sm text-slate-500">{csvFileName}</span>}
         {csvParseErrors.length > 0 && <p role="alert" className="whitespace-pre-line text-sm text-red-700">{csvParseErrors.join('\n')}</p>}
