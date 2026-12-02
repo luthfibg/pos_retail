@@ -204,6 +204,10 @@ class MigrationFoundationTest extends SeededTestCase
             'role_id' => $ownerRoleId,
             'permission_id' => $authorizePermissionId,
         ]);
+        $this->assertDatabaseHas('role_permissions', [
+            'role_id' => $adminRoleId,
+            'permission_id' => $authorizePermissionId,
+        ]);
         $this->assertSame(
             1,
             DB::table('role_permissions')

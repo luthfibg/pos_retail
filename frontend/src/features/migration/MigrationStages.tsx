@@ -321,6 +321,13 @@ export function SummaryStage() {
     queryKey: ['settings', 'purchase-order-owner'],
     queryFn: settingsApi.purchaseOrderOwner,
   });
+  useEffect(() => {
+    if (ownerQuery.data?.owner?.username) {
+      setCredentials((current) => current.approver_username
+        ? current
+        : { ...current, approver_username: ownerQuery.data.owner!.username });
+    }
+  }, [ownerQuery.data?.owner?.username]);
   const complete = useMutation({
     mutationFn: () => migrationApi.complete({
       approver_username: credentials.approver_username.trim(),

@@ -33,6 +33,16 @@ return new class extends Migration
                     'permission_id' => $permissionId,
                 ]);
             }
+
+            if ($code === 'migration.authorize') {
+                $adminRoleId = DB::table('roles')->where('name', 'Admin')->value('id');
+                if ($adminRoleId !== null) {
+                    DB::table('role_permissions')->insertOrIgnore([
+                        'role_id' => (int) $adminRoleId,
+                        'permission_id' => (int) $permissionId,
+                    ]);
+                }
+            }
         }
     }
 
