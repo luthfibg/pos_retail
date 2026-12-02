@@ -525,7 +525,7 @@ export function MigrationStockStage() {
           {editingId === null && (
             <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
               <label className="inline-flex cursor-pointer items-center rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">
-                Impor CSV
+                Impor CSV stok produk terdaftar
                 <input type="file" accept=".csv,text/csv" className="sr-only" onChange={selectCsvFile} />
               </label>
               <a
@@ -533,7 +533,7 @@ export function MigrationStockStage() {
                 download="templat-stok-awal.csv"
                 className="text-sm text-slate-700 underline"
               >
-                Unduh templat CSV
+                Unduh templat stok produk terdaftar
               </a>
               {importFileName && <span className="text-sm text-slate-500">{importFileName}</span>}
             </div>

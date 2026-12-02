@@ -142,6 +142,40 @@ export interface MigrationProductDraftInput {
   }>;
 }
 
+export interface MigrationProductDraftCsvProduct {
+  line: number;
+  sku: string | null;
+  barcode: string | null;
+  name: string;
+  unit_name: string;
+  track_expiry: boolean;
+  sell_price: Decimal;
+  unit_cost: Decimal | null;
+  min_stock: Decimal;
+  critical_stock: Decimal;
+  restock_quantity: Decimal;
+  category_name: string | null;
+  supplier_codes: string[];
+  stock_lines: Array<{
+    line: number;
+    qty: Decimal;
+    unit_cost: Decimal | null;
+    expiry_date: string | null;
+  }>;
+}
+
+export interface MigrationProductDraftCsvPreview {
+  valid: boolean;
+  rows: Array<{
+    line: number;
+    sku: string | null;
+    name: string;
+    stock_line_count: number;
+    errors: Array<{ line: number; field: string; message: string }>;
+  }>;
+  errors: Array<{ line: number; field: string; message: string }>;
+}
+
 export interface MigrationStockImportRow {
   line: number;
   sku?: string;

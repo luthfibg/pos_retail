@@ -36,6 +36,8 @@ import type {
   MigrationCatalogDrafts,
   MigrationProductDraft,
   MigrationProductDraftInput,
+  MigrationProductDraftCsvProduct,
+  MigrationProductDraftCsvPreview,
   MigrationStockLine,
   MigrationStockLineInput,
   MigrationStockSummary,
@@ -98,6 +100,16 @@ export const migrationApi = {
   confirmCatalog: () =>
     api<{ data: { state: 'confirmed'; confirmed_at: string } }>('/migration/catalog/confirm', { method: 'POST' }).then((r) => r.data),
   productDrafts: () => api<{ data: MigrationProductDraft[] }>('/migration/product-drafts').then((r) => r.data),
+  previewProductDraftImport: (products: MigrationProductDraftCsvProduct[]) =>
+    api<{ data: MigrationProductDraftCsvPreview }>('/migration/product-drafts/import-preview', {
+      method: 'POST',
+      body: { products },
+    }).then((r) => r.data),
+  importProductDrafts: (products: MigrationProductDraftCsvProduct[]) =>
+    api<{ data: MigrationProductDraft[] }>('/migration/product-drafts/import', {
+      method: 'POST',
+      body: { products },
+    }).then((r) => r.data),
   saveProductDraft: (input: MigrationProductDraftInput, id?: number) =>
     api<{ data: MigrationProductDraft }>(id ? `/migration/product-drafts/${id}` : '/migration/product-drafts', {
       method: id ? 'PATCH' : 'POST',

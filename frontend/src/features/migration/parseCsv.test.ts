@@ -1,5 +1,71 @@
 import { describe, expect, it } from 'vitest';
-import { parseMigrationReceivableCsv, parseMigrationStockCsv } from './parseCsv';
+import {
+  migrationProductDraftCsvHeader,
+  parseMigrationProductDraftCsv,
+  parseMigrationReceivableCsv,
+  parseMigrationStockCsv,
+} from './parseCsv';
+
+describe('parseMigrationProductDraftCsv', () => {
+  const header = migrationProductDraftCsvHeader;
+  const productLine = (qty: string, expiry: string, stockCost = '1000.0000') =>
+    `SKU-1;BAR-1;Produk Satu;pcs;true;2500.00;900.0000;2;1;5;Kategori A;SUP-1|SUP-2;${qty};${stockCost};${expiry}`;
+
+  it('parses all product fields and groups repeated rows into stock lots', () => {
+    const result = parseMigrationProductDraftCsv(`\uFEFF${header}\r\n${productLine('2', '2099-01-31')}\r\n${productLine('3', '2099-02-28', '')}`);
+
+    expect(result.errors).toEqual([]);
+    expect(result.products).toEqual([{
+      line: 2,
+      sku: 'SKU-1',
+      barcode: 'BAR-1',
+      name: 'Produk Satu',
+      unit_name: 'pcs',
+      track_expiry: true,
+      sell_price: '2500.00',
+      unit_cost: '900.0000',
+      min_stock: '2',
+      critical_stock: '1',
+      restock_quantity: '5',
+      category_name: 'Kategori A',
+      supplier_codes: ['SUP-1', 'SUP-2'],
+      stock_lines: [
+        { line: 2, qty: '2', unit_cost: '1000.0000', expiry_date: '2099-01-31' },
+        { line: 3, qty: '3', unit_cost: null, expiry_date: '2099-02-28' },
+      ],
+    }]);
+  });
+
+  it('allows optional codes and catalog references when not provided', () => {
+    const row = ';;Produk Baru;pcs;false;2500;;0;0;0;;;1;;';
+    const result = parseMigrationProductDraftCsv(`${header}\n${row}`);
+
+    expect(result.errors).toEqual([]);
+    expect(result.products[0]).toMatchObject({
+      sku: null,
+      barcode: null,
+      unit_cost: null,
+      category_name: null,
+      supplier_codes: [],
+      track_expiry: false,
+      stock_lines: [{ qty: '1', expiry_date: null }],
+    });
+  });
+
+  it('rejects inconsistent product fields across lots and duplicate expiry dates', () => {
+    const inconsistent = productLine('1', '2099-01-31').replace('2500.00', '2600.00');
+    const result = parseMigrationProductDraftCsv(`${header}\n${productLine('2', '2099-01-31')}\n${inconsistent}\n${productLine('1', '2099-01-31')}`);
+
+    expect(result.errors).toEqual(expect.arrayContaining([
+      { line: 3, field: 'product', message: 'Data produk harus sama pada semua baris lot dengan SKU atau barcode yang sama.' },
+      { line: 4, field: 'expiry_date', message: 'Tanggal kedaluwarsa tidak boleh duplikat untuk produk yang sama.' },
+    ]));
+  });
+
+  it('requires the complete template header', () => {
+    expect(parseMigrationProductDraftCsv('sku;qty').errors[0]?.field).toBe('header');
+  });
+});
 
 describe('parseMigrationStockCsv', () => {
   it('removes BOM, detects semicolon, and preserves quoted values and source line numbers', () => {

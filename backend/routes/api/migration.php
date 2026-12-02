@@ -24,6 +24,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('migration/catalog/categories/{draft}', [MigrationController::class, 'deleteCatalogCategory'])->whereNumber('draft');
         Route::post('migration/catalog/confirm', [MigrationController::class, 'confirmCatalog']);
         Route::get('migration/product-drafts', [MigrationController::class, 'productDrafts']);
+        Route::post('migration/product-drafts/import-preview', [MigrationController::class, 'previewProductDraftImport']);
+        Route::post('migration/product-drafts/import', [MigrationController::class, 'importProductDrafts']);
         Route::post('migration/product-drafts', [MigrationController::class, 'storeProductDraft']);
         Route::patch('migration/product-drafts/{draft}', [MigrationController::class, 'updateProductDraft'])->whereNumber('draft');
         Route::delete('migration/product-drafts/{draft}', [MigrationController::class, 'deleteProductDraft'])->whereNumber('draft');

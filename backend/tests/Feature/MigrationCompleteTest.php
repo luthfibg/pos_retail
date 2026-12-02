@@ -173,6 +173,95 @@ class MigrationCompleteTest extends SeededTestCase
         $this->assertSame(1, DB::table('fund_ledger_entries')->where('ref_id', $migration->id)->count());
     }
 
+    public function test_product_csv_import_resolves_catalog_and_is_atomic(): void
+    {
+        $this->signIn('Admin', 'migration-admin');
+        $this->postJson('/api/migration/start')->assertCreated();
+        $this->postJson('/api/migration/catalog/suppliers', [
+            'code' => 'CSV-SUP',
+            'name' => 'Supplier CSV',
+        ])->assertCreated();
+        $this->postJson('/api/migration/catalog/categories', [
+            'name' => 'Kategori CSV',
+        ])->assertCreated();
+        $this->postJson('/api/migration/catalog/confirm')->assertOk();
+
+        $product = [
+            'line' => 2,
+            'sku' => 'CSV-PRODUCT-1',
+            'barcode' => 'CSV-BARCODE-1',
+            'name' => 'Produk CSV',
+            'unit_name' => 'pcs',
+            'track_expiry' => true,
+            'sell_price' => '2500.00',
+            'unit_cost' => '900.0000',
+            'min_stock' => '2.000',
+            'critical_stock' => '1.000',
+            'restock_quantity' => '5.000',
+            'category_name' => 'Kategori CSV',
+            'supplier_codes' => ['CSV-SUP'],
+            'stock_lines' => [
+                ['line' => 2, 'qty' => '2.000', 'unit_cost' => '1000.0000', 'expiry_date' => '2099-01-31'],
+                ['line' => 3, 'qty' => '3.000', 'unit_cost' => null, 'expiry_date' => '2099-02-28'],
+            ],
+        ];
+        $this->postJson('/api/migration/product-drafts/import-preview', ['products' => [$product]])
+            ->assertOk()
+            ->assertJsonPath('data.valid', true)
+            ->assertJsonPath('data.rows.0.stock_line_count', 2);
+        $this->postJson('/api/migration/product-drafts/import', ['products' => [$product]])
+            ->assertCreated()
+            ->assertJsonPath('data.0.sku', 'CSV-PRODUCT-1')
+            ->assertJsonPath('data.0.name', 'Produk CSV')
+            ->assertJsonCount(2, 'data.0.stock_lines');
+
+        $migrationId = (int) DB::table('data_migrations')->where('store_id', $this->storeId())->value('id');
+        $draftId = (int) DB::table('data_migration_products')
+            ->where('migration_id', $migrationId)
+            ->where('sku', 'CSV-PRODUCT-1')
+            ->value('id');
+        $this->assertDatabaseHas('data_migration_products', [
+            'id' => $draftId,
+            'sell_price' => '2500.00',
+            'unit_cost' => '900.0000',
+            'min_stock' => '2.000',
+            'critical_stock' => '1.000',
+            'restock_quantity' => '5.000',
+        ]);
+        $this->assertDatabaseHas('data_migration_product_suppliers', [
+            'migration_product_id' => $draftId,
+            'draft_supplier_id' => DB::table('data_migration_suppliers')->where('migration_id', $migrationId)->where('code', 'CSV-SUP')->value('id'),
+        ]);
+        $this->assertSame(2, DB::table('data_migration_stock_lines')->where('draft_product_id', $draftId)->count());
+
+        $invalidBatch = [
+            array_replace($product, ['sku' => 'CSV-ROLLBACK-1', 'barcode' => 'CSV-ROLLBACK-BARCODE', 'name' => 'Produk batal impor']),
+            array_replace($product, [
+                'line' => 4,
+                'sku' => 'CSV-ROLLBACK-2',
+                'barcode' => 'CSV-ROLLBACK-BARCODE-2',
+                'name' => 'Produk kategori tidak ada',
+                'category_name' => 'Kategori tidak ada',
+                'stock_lines' => [[
+                    'line' => 4,
+                    'qty' => '1.000',
+                    'unit_cost' => null,
+                    'expiry_date' => '2099-03-31',
+                ]],
+            ]),
+        ];
+        $this->postJson('/api/migration/product-drafts/import-preview', ['products' => $invalidBatch])
+            ->assertOk()
+            ->assertJsonPath('data.valid', false)
+            ->assertJsonPath('data.errors.0.line', 4);
+        $this->postJson('/api/migration/product-drafts/import', ['products' => $invalidBatch])
+            ->assertUnprocessable();
+        $this->assertDatabaseMissing('data_migration_products', [
+            'migration_id' => $migrationId,
+            'sku' => 'CSV-ROLLBACK-1',
+        ]);
+    }
+
     public function test_catalog_product_and_opening_stock_drafts_are_promoted_and_can_be_retried_after_reset(): void
     {
         $owner = $this->prepareConfirmedMigration();

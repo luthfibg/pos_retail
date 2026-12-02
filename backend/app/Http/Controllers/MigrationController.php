@@ -7,6 +7,7 @@ use App\Http\Requests\ConfirmMigrationStockRequest;
 use App\Http\Requests\DeleteMigrationReceivableLinesRequest;
 use App\Http\Requests\DeleteMigrationStockLinesRequest;
 use App\Http\Requests\ImportMigrationReceivablesRequest;
+use App\Http\Requests\ImportMigrationProductDraftsRequest;
 use App\Http\Requests\ImportMigrationStockRequest;
 use App\Http\Requests\MigrationOwnerAuthorizationRequest;
 use App\Http\Requests\ResetMigrationRequest;
@@ -198,6 +199,25 @@ class MigrationController extends Controller
             $request->user(),
             $this->stores->requireIdFor($request->user()),
             $request->validated(),
+        )], 201);
+    }
+
+    public function previewProductDraftImport(ImportMigrationProductDraftsRequest $request): JsonResponse
+    {
+        return response()->json(['data' => $this->productDrafts->importPreview(
+            $this->stores->requireIdFor($request->user()),
+            $request->validated('products'),
+        )]);
+    }
+
+    public function importProductDrafts(ImportMigrationProductDraftsRequest $request): JsonResponse
+    {
+        $user = $request->user();
+
+        return response()->json(['data' => $this->productDrafts->import(
+            $user,
+            $this->stores->requireIdFor($user),
+            $request->validated('products'),
         )], 201);
     }
 

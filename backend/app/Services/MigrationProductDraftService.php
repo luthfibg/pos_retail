@@ -148,6 +148,57 @@ class MigrationProductDraftService
         });
     }
 
+    /** @param list<array<string, mixed>> $products
+     * @return array<string, mixed>
+     */
+    public function importPreview(int $storeId, array $products): array
+    {
+        return DB::transaction(function () use ($storeId, $products): array {
+            $migration = $this->lockInProgressMigration($storeId);
+            $this->assertCatalogConfirmed($migration);
+            $prepared = $this->prepareCsvImport($storeId, (int) $migration->id, array_values($products));
+
+            return [
+                'valid' => $prepared['errors'] === [],
+                'rows' => $prepared['rows'],
+                'errors' => array_map(static fn (array $error): array => [
+                    'line' => $error['line'],
+                    'field' => $error['field'],
+                    'message' => $error['message'],
+                ], $prepared['errors']),
+            ];
+        });
+    }
+
+    /** @param list<array<string, mixed>> $products
+     * @return list<array<string, mixed>>
+     */
+    public function import(User $actor, int $storeId, array $products): array
+    {
+        return DB::transaction(function () use ($actor, $storeId, $products): array {
+            $migration = $this->lockInProgressMigration($storeId);
+            $this->assertCatalogConfirmed($migration);
+            $prepared = $this->prepareCsvImport($storeId, (int) $migration->id, array_values($products));
+
+            if ($prepared['errors'] !== []) {
+                $messages = [];
+                foreach ($prepared['errors'] as $error) {
+                    $messages["products.{$error['index']}.{$error['field']}"][] =
+                        "Baris {$error['line']}: {$error['message']}";
+                }
+
+                throw ValidationException::withMessages($messages);
+            }
+
+            $saved = [];
+            foreach ($prepared['products'] as $product) {
+                $saved[] = $this->save($actor, $storeId, $product);
+            }
+
+            return $saved;
+        });
+    }
+
     public function delete(User $actor, int $storeId, int $draftId): void
     {
         DB::transaction(function () use ($actor, $storeId, $draftId): void {
@@ -434,6 +485,175 @@ class MigrationProductDraftService
             if ($inProducts || $inDrafts) {
                 throw ValidationException::withMessages(['barcode' => ['Barcode sudah digunakan produk lain.']]);
             }
+        }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $products
+     * @return array{products: list<array<string, mixed>>, rows: list<array<string, mixed>>, errors: list<array{index: int, line: int, field: string, message: string}>}
+     */
+    private function prepareCsvImport(int $storeId, int $migrationId, array $products): array
+    {
+        $preparedProducts = [];
+        $rows = [];
+        $errors = [];
+        $seenSkus = [];
+        $seenBarcodes = [];
+
+        foreach ($products as $index => $product) {
+            $line = (int) $product['line'];
+            $rowErrors = [];
+            foreach (['sku', 'barcode'] as $field) {
+                $value = strtolower(trim((string) ($product[$field] ?? '')));
+                if ($value === '') {
+                    continue;
+                }
+                $seen = $field === 'sku' ? $seenSkus : $seenBarcodes;
+                if (isset($seen[$value])) {
+                    $rowErrors[] = [
+                        'index' => $index,
+                        'line' => $line,
+                        'field' => $field,
+                        'message' => ucfirst($field).' duplikat dalam berkas.',
+                    ];
+                } else {
+                    if ($field === 'sku') {
+                        $seenSkus[$value] = true;
+                    } else {
+                        $seenBarcodes[$value] = true;
+                    }
+                }
+            }
+
+            try {
+                $data = $this->resolveCsvReferences($storeId, $migrationId, $product);
+                $this->validateDraft($storeId, $migrationId, $data, null, null);
+                $preparedProducts[] = $data;
+            } catch (ValidationException $exception) {
+                foreach ($exception->errors() as $field => $messages) {
+                    $stockLineIndex = null;
+                    if (preg_match('/^stock_lines\.(\d+)\.(.+)$/', $field, $matches)) {
+                        $stockLineIndex = (int) $matches[1];
+                        $field = $matches[2];
+                    }
+                    $errorLine = $stockLineIndex === null
+                        ? $line
+                        : (int) ($product['stock_lines'][$stockLineIndex]['line'] ?? $line);
+                    foreach ($messages as $message) {
+                        $rowErrors[] = [
+                            'index' => $index,
+                            'line' => $errorLine,
+                            'field' => $field,
+                            'message' => $message,
+                        ];
+                    }
+                }
+            }
+
+            foreach ($rowErrors as $error) {
+                $errors[] = $error;
+            }
+            $rows[] = [
+                'line' => $line,
+                'sku' => ($product['sku'] ?? '') !== '' ? $product['sku'] : null,
+                'name' => (string) $product['name'],
+                'stock_line_count' => \count($product['stock_lines'] ?? []),
+                'errors' => array_map(static fn (array $error): array => [
+                    'line' => $error['line'],
+                    'field' => $error['field'],
+                    'message' => $error['message'],
+                ], $rowErrors),
+            ];
+        }
+
+        return ['products' => $preparedProducts, 'rows' => $rows, 'errors' => $errors];
+    }
+
+    /** @param array<string, mixed> $product
+     * @return array<string, mixed>
+     */
+    private function resolveCsvReferences(int $storeId, int $migrationId, array $product): array
+    {
+        $categoryId = null;
+        $draftCategoryId = null;
+        $categoryName = trim((string) ($product['category_name'] ?? ''));
+        if ($categoryName !== '') {
+            $categories = DB::table('categories')
+                ->where('store_id', $storeId)
+                ->where('is_active', true)
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($categoryName)])
+                ->get(['id']);
+            $draftCategories = DB::table('data_migration_categories')
+                ->where('migration_id', $migrationId)
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($categoryName)])
+                ->get(['id']);
+            if ($categories->count() + $draftCategories->count() !== 1) {
+                throw ValidationException::withMessages([
+                    'category_name' => [$categories->isEmpty() && $draftCategories->isEmpty()
+                        ? 'Kategori tidak ditemukan atau tidak aktif.'
+                        : 'Nama kategori cocok dengan lebih dari satu kategori.'],
+                ]);
+            }
+            $categoryId = $categories->first()?->id === null ? null : (int) $categories->first()->id;
+            $draftCategoryId = $draftCategories->first()?->id === null ? null : (int) $draftCategories->first()->id;
+        }
+
+        $supplierIds = [];
+        $draftSupplierIds = [];
+        foreach ($product['supplier_codes'] ?? [] as $supplierCode) {
+            $code = trim((string) $supplierCode);
+            $suppliers = DB::table('suppliers')
+                ->where('store_id', $storeId)
+                ->where('is_active', true)
+                ->whereRaw('LOWER(code) = ?', [mb_strtolower($code)])
+                ->get(['id']);
+            $draftSuppliers = DB::table('data_migration_suppliers')
+                ->where('migration_id', $migrationId)
+                ->whereRaw('LOWER(code) = ?', [mb_strtolower($code)])
+                ->get(['id']);
+            if ($suppliers->count() + $draftSuppliers->count() !== 1) {
+                throw ValidationException::withMessages([
+                    'supplier_codes' => [$suppliers->isEmpty() && $draftSuppliers->isEmpty()
+                        ? "Supplier dengan kode {$code} tidak ditemukan atau tidak aktif."
+                        : "Kode supplier {$code} cocok dengan lebih dari satu supplier."],
+                ]);
+            }
+            if ($suppliers->isNotEmpty()) {
+                $supplierIds[] = (int) $suppliers->first()->id;
+            } else {
+                $draftSupplierIds[] = (int) $draftSuppliers->first()->id;
+            }
+        }
+
+        return [
+            'sku' => $product['sku'] ?? null,
+            'barcode' => $product['barcode'] ?? null,
+            'name' => $product['name'],
+            'supplier_ids' => $supplierIds,
+            'draft_supplier_ids' => $draftSupplierIds,
+            'category_id' => $categoryId,
+            'draft_category_id' => $draftCategoryId,
+            'unit_name' => $product['unit_name'],
+            'track_expiry' => $product['track_expiry'],
+            'sell_price' => $product['sell_price'],
+            'unit_cost' => $product['unit_cost'] ?? '0',
+            'min_stock' => $product['min_stock'] ?? '0',
+            'critical_stock' => $product['critical_stock'] ?? '0',
+            'restock_quantity' => $product['restock_quantity'] ?? '0',
+            'stock_lines' => array_map(static fn (array $line): array => [
+                'qty' => $line['qty'],
+                'unit_cost' => $line['unit_cost'] ?? null,
+                'expiry_date' => $line['expiry_date'] ?? null,
+            ], $product['stock_lines']),
+        ];
+    }
+
+    private function assertCatalogConfirmed(object $migration): void
+    {
+        if ($migration->catalog_confirmed_at === null) {
+            throw ValidationException::withMessages([
+                'catalog' => ['Konfirmasi tahap Supplier & Kategori sebelum mengimpor produk.'],
+            ])->status(409);
         }
     }
 

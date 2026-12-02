@@ -1,4 +1,6 @@
-import type { CustomerInput, MigrationReceivableImportRow, MigrationStockImportRow } from '@/lib/api/types';
+import type {
+  CustomerInput, MigrationProductDraftCsvProduct, MigrationReceivableImportRow, MigrationStockImportRow,
+} from '@/lib/api/types';
 
 export interface CsvParseError {
   line: number;
@@ -10,6 +12,18 @@ export interface ParsedMigrationStockCsv {
   rows: MigrationStockImportRow[];
   errors: CsvParseError[];
 }
+
+export interface ParsedMigrationProductDraftCsv {
+  products: MigrationProductDraftCsvProduct[];
+  errors: CsvParseError[];
+}
+
+export const migrationProductDraftCsvHeaders = [
+  'sku', 'barcode', 'name', 'unit_name', 'track_expiry', 'sell_price', 'product_unit_cost',
+  'min_stock', 'critical_stock', 'restock_quantity', 'category_name', 'supplier_codes',
+  'qty', 'stock_unit_cost', 'expiry_date',
+] as const;
+export const migrationProductDraftCsvHeader = migrationProductDraftCsvHeaders.join(';');
 
 export interface ParsedMigrationReceivableCsv {
   rows: MigrationReceivableImportRow[];
@@ -112,6 +126,143 @@ function validDate(value: string): boolean {
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+export function parseMigrationProductDraftCsv(source: string): ParsedMigrationProductDraftCsv {
+  const text = source.replace(/^\uFEFF/, '');
+  const parsed = parseRecords(text, chooseDelimiter(text));
+  const errors: CsvParseError[] = [];
+  if (parsed.error) errors.push(parsed.error);
+  if (parsed.records.length === 0) {
+    errors.push({ line: 1, field: 'header', message: 'Berkas CSV kosong.' });
+    return { products: [], errors };
+  }
+
+  const [headerRecord, ...dataRecords] = parsed.records;
+  if (!headerRecord) return { products: [], errors: [{ line: 1, field: 'header', message: 'Berkas CSV kosong.' }] };
+  const requiredHeaders = migrationProductDraftCsvHeaders;
+  const headers = headerRecord.cells.map((cell) => cell.trim().toLowerCase());
+  if (new Set(headers).size !== headers.length) {
+    errors.push({ line: headerRecord.line, field: 'header', message: 'Nama kolom tidak boleh berulang.' });
+  }
+  if (headers.length !== requiredHeaders.length || requiredHeaders.some((header) => !headers.includes(header))) {
+    errors.push({
+      line: headerRecord.line,
+      field: 'header',
+      message: `Templat harus memiliki kolom: ${requiredHeaders.join('; ')}.`,
+    });
+  }
+  if (errors.length > 0) return { products: [], errors };
+
+  const indexes = Object.fromEntries(requiredHeaders.map((header) => [header, headers.indexOf(header)])) as Record<typeof requiredHeaders[number], number>;
+  const products: MigrationProductDraftCsvProduct[] = [];
+  const bySku = new Map<string, MigrationProductDraftCsvProduct>();
+  const byBarcode = new Map<string, MigrationProductDraftCsvProduct>();
+  const attributesByProduct = new Map<MigrationProductDraftCsvProduct, string[]>();
+  const expiryDates = new Map<MigrationProductDraftCsvProduct, Set<string>>();
+
+  for (const [dataIndex, record] of dataRecords.entries()) {
+    if (dataIndex >= 2000) {
+      errors.push({ line: record.line, field: 'csv', message: 'Maksimal 2.000 baris data per impor.' });
+      break;
+    }
+    const values = Object.fromEntries(requiredHeaders.map((field) => [
+      field,
+      (record.cells[indexes[field]] ?? '').trim(),
+    ])) as Record<typeof requiredHeaders[number], string>;
+    let invalid = false;
+    const addError = (field: string, message: string) => {
+      errors.push({ line: record.line, field, message });
+      invalid = true;
+    };
+
+    if (record.cells.length !== headers.length) addError('csv', 'Jumlah kolom tidak sesuai dengan header.');
+    if (!values.name || values.name.length > 200) addError('name', 'Nama produk wajib diisi (maksimal 200 karakter).');
+    if (!values.unit_name || values.unit_name.length > 20) addError('unit_name', 'Satuan wajib diisi (maksimal 20 karakter).');
+    if (values.sku && !/^[A-Za-z0-9._-]{1,40}$/.test(values.sku)) addError('sku', 'Format SKU tidak valid (maksimal 40 karakter).');
+    if (values.barcode && !/^[A-Za-z0-9-]{1,64}$/.test(values.barcode)) addError('barcode', 'Format barcode tidak valid (maksimal 64 karakter).');
+    if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(values.sell_price)) addError('sell_price', 'Harga jual wajib, maksimal dua desimal, gunakan titik desimal.');
+    if (values.product_unit_cost && !/^\d{1,14}(?:\.\d{1,4})?$/.test(values.product_unit_cost)) addError('product_unit_cost', 'HPP produk harus nonnegatif, maksimal 4 desimal, gunakan titik desimal.');
+    for (const [field, integerDigits] of [['min_stock', 9], ['critical_stock', 9], ['restock_quantity', 5]] as const) {
+      if (values[field] && !new RegExp(`^\\d{1,${integerDigits}}(?:\\.\\d{1,3})?$`).test(values[field])) {
+        addError(field, 'Nilai harus nonnegatif, maksimal 3 desimal, gunakan titik desimal.');
+      }
+    }
+    const trackExpiryValue = values.track_expiry.toLowerCase();
+    if (trackExpiryValue !== 'true' && trackExpiryValue !== 'false') addError('track_expiry', 'Isi true atau false.');
+    const trackExpiry = trackExpiryValue === 'true';
+    if (!/^\d{1,9}(?:\.\d{1,3})?$/.test(values.qty) || !/[1-9]/.test(values.qty)) {
+      addError('qty', 'Qty harus lebih dari 0, maksimal 3 desimal, gunakan titik desimal.');
+    }
+    if (values.stock_unit_cost && !/^\d{1,12}(?:\.\d{1,4})?$/.test(values.stock_unit_cost)) {
+      addError('stock_unit_cost', 'HPP lot harus nonnegatif, maksimal 4 desimal, gunakan titik desimal.');
+    }
+    if (values.expiry_date && !validDate(values.expiry_date)) addError('expiry_date', 'Tanggal harus memakai format YYYY-MM-DD.');
+    if (trackExpiry && !values.expiry_date) addError('expiry_date', 'Tanggal kedaluwarsa wajib untuk produk yang melacak kedaluwarsa.');
+    if (!trackExpiry && values.expiry_date) addError('expiry_date', 'Kosongkan tanggal untuk produk yang tidak melacak kedaluwarsa.');
+    if (values.category_name.length > 120) addError('category_name', 'Nama kategori maksimal 120 karakter.');
+
+    const supplierCodes = values.supplier_codes ? values.supplier_codes.split('|').map((code) => code.trim().toUpperCase()).filter(Boolean) : [];
+    if (supplierCodes.some((code) => !/^[A-Z0-9._-]{1,30}$/.test(code))) addError('supplier_codes', 'Kode supplier tidak valid.');
+    if (new Set(supplierCodes).size !== supplierCodes.length) addError('supplier_codes', 'Kode supplier tidak boleh berulang.');
+    if (invalid) continue;
+
+    let product = values.sku ? bySku.get(values.sku.toLowerCase()) : undefined;
+    const barcodeProduct = values.barcode ? byBarcode.get(values.barcode.toLowerCase()) : undefined;
+    if (product && barcodeProduct && product !== barcodeProduct) {
+      addError('sku', 'SKU dan barcode mengarah ke produk CSV yang berbeda.');
+      continue;
+    }
+    product ??= barcodeProduct;
+
+    const attributes = [
+      values.sku.toLowerCase(), values.barcode.toLowerCase(), values.name, values.unit_name,
+      String(trackExpiry), values.sell_price, values.product_unit_cost, values.min_stock || '0',
+      values.critical_stock || '0', values.restock_quantity || '0', values.category_name.toLowerCase(),
+      supplierCodes.join('|'),
+    ];
+    if (!product) {
+      product = {
+        line: record.line,
+        sku: values.sku || null,
+        barcode: values.barcode || null,
+        name: values.name,
+        unit_name: values.unit_name,
+        track_expiry: trackExpiry,
+        sell_price: values.sell_price,
+        unit_cost: values.product_unit_cost || null,
+        min_stock: values.min_stock || '0',
+        critical_stock: values.critical_stock || '0',
+        restock_quantity: values.restock_quantity || '0',
+        category_name: values.category_name || null,
+        supplier_codes: supplierCodes,
+        stock_lines: [],
+      };
+      products.push(product);
+      attributesByProduct.set(product, attributes);
+      expiryDates.set(product, new Set());
+    } else if (JSON.stringify(attributesByProduct.get(product)) !== JSON.stringify(attributes)) {
+      addError('product', 'Data produk harus sama pada semua baris lot dengan SKU atau barcode yang sama.');
+      continue;
+    }
+
+    const expiryKey = values.expiry_date || '<none>';
+    if (expiryDates.get(product)!.has(expiryKey)) {
+      addError('expiry_date', 'Tanggal kedaluwarsa tidak boleh duplikat untuk produk yang sama.');
+      continue;
+    }
+    expiryDates.get(product)!.add(expiryKey);
+    if (values.sku) bySku.set(values.sku.toLowerCase(), product);
+    if (values.barcode) byBarcode.set(values.barcode.toLowerCase(), product);
+    product.stock_lines.push({
+      line: record.line,
+      qty: values.qty,
+      unit_cost: values.stock_unit_cost || null,
+      expiry_date: values.expiry_date || null,
+    });
+  }
+
+  return { products, errors };
 }
 
 export function parseMigrationStockCsv(source: string): ParsedMigrationStockCsv {

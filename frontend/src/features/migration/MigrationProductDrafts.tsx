@@ -1,11 +1,14 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Field, inputCls } from '@/components/ui/Field';
 import { LocalDecimalInput } from '@/components/ui/LocalDecimalInput';
 import { categoryApi, migrationApi, supplierApi } from '@/lib/api/endpoints';
-import type { Category, MigrationProductDraft, MigrationProductDraftInput, Supplier } from '@/lib/api/types';
+import type {
+  Category, MigrationProductDraft, MigrationProductDraftCsvProduct, MigrationProductDraftInput, Supplier,
+} from '@/lib/api/types';
 import { formatQty, formatRupiah } from '@/lib/format';
+import { migrationProductDraftCsvHeader, parseMigrationProductDraftCsv } from './parseCsv';
 
 type StockFormLine = { qty: string; unitCost: string; expiryDate: string };
 type ProductForm = {
@@ -98,6 +101,9 @@ export function MigrationProductDrafts({ editable }: { editable: boolean }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<ProductForm>(emptyForm);
   const [editingId, setEditingId] = useState<number | undefined>();
+  const [csvProducts, setCsvProducts] = useState<MigrationProductDraftCsvProduct[]>([]);
+  const [csvParseErrors, setCsvParseErrors] = useState<string[]>([]);
+  const [csvFileName, setCsvFileName] = useState('');
   const draftsQuery = useQuery({
     queryKey: ['migration', 'product-drafts'],
     queryFn: migrationApi.productDrafts,
@@ -125,13 +131,24 @@ export function MigrationProductDrafts({ editable }: { editable: boolean }) {
       await refresh();
     },
   });
+  const previewCsv = useMutation({ mutationFn: migrationApi.previewProductDraftImport });
+  const importCsv = useMutation({
+    mutationFn: migrationApi.importProductDrafts,
+    onSuccess: async () => {
+      setCsvProducts([]);
+      setCsvParseErrors([]);
+      setCsvFileName('');
+      previewCsv.reset();
+      await refresh();
+    },
+  });
   const remove = useMutation({ mutationFn: migrationApi.deleteProductDraft, onSuccess: refresh });
   const drafts = draftsQuery.data ?? [];
   const categories = categoriesQuery.data ?? [];
   const suppliers = suppliersQuery.data?.data ?? [];
   const editingPostedProduct = drafts.find((draft) => draft.id === editingId)?.product_id !== null
     && drafts.find((draft) => draft.id === editingId) !== undefined;
-  const busy = save.isPending || remove.isPending;
+  const busy = save.isPending || remove.isPending || previewCsv.isPending || importCsv.isPending;
   const valid = form.name.trim() !== '' && form.unitName.trim() !== ''
     && form.sellPrice !== ''
     && form.stockLines.length > 0
@@ -149,13 +166,97 @@ export function MigrationProductDrafts({ editable }: { editable: boolean }) {
     }));
   }
 
+  async function selectCsvFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setCsvFileName(file.name);
+    setCsvProducts([]);
+    setCsvParseErrors([]);
+    previewCsv.reset();
+    importCsv.reset();
+    try {
+      const parsed = parseMigrationProductDraftCsv(await file.text());
+      setCsvProducts(parsed.products);
+      if (parsed.errors.length > 0) {
+        setCsvParseErrors(parsed.errors.map((error) => `Baris ${error.line}: ${error.message}`));
+        return;
+      }
+      if (parsed.products.length === 0) {
+        setCsvParseErrors(['CSV tidak memiliki produk dan stok awal untuk diimpor.']);
+        return;
+      }
+      previewCsv.mutate(parsed.products);
+    } catch {
+      setCsvParseErrors(['Berkas CSV tidak dapat dibaca.']);
+    } finally {
+      event.target.value = '';
+    }
+  }
+
   return (
     <div className="space-y-4 rounded-md border border-slate-200 p-3">
       <div>
         <h3 className="font-medium">Produk baru & stok awal</h3>
         <p className="text-sm text-slate-600">Produk dan satu atau lebih lot stok disimpan bersama sebagai draft. Supplier dan kategori tidak wajib.</p>
       </div>
-      <ErrorNotice error={draftsQuery.error ?? catalogQuery.error ?? categoriesQuery.error ?? suppliersQuery.error ?? save.error ?? remove.error} />
+      <ErrorNotice error={draftsQuery.error ?? catalogQuery.error ?? categoriesQuery.error ?? suppliersQuery.error ?? save.error ?? remove.error ?? previewCsv.error ?? importCsv.error} />
+
+      <div className="space-y-2 rounded-md bg-slate-50 p-3">
+        <div>
+          <h4 className="text-sm font-medium">Impor produk & stok awal dari CSV</h4>
+          <p className="text-xs text-slate-600">Baris lot dengan SKU atau barcode yang sama digabungkan. Kategori dicocokkan berdasarkan nama; supplier berdasarkan kode, pisahkan beberapa kode dengan |.</p>
+        </div>
+        <a
+          href={`data:text/csv;charset=utf-8,%EF%BB%BF${encodeURIComponent(`${migrationProductDraftCsvHeader}\r\n`)}`}
+          download="templat-produk-stok-awal.csv"
+          className="inline-block text-sm text-slate-700 underline"
+        >
+          Unduh templat CSV produk & stok awal
+        </a>
+        {editable && (
+          <label className="ml-3 inline-flex cursor-pointer items-center rounded-md border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50">
+            Pilih CSV untuk impor
+            <input type="file" accept=".csv,text/csv" className="sr-only" disabled={busy || editingId !== undefined} onChange={selectCsvFile} />
+          </label>
+        )}
+        {csvFileName && <span className="ml-2 text-sm text-slate-500">{csvFileName}</span>}
+        {csvParseErrors.length > 0 && <p role="alert" className="whitespace-pre-line text-sm text-red-700">{csvParseErrors.join('\n')}</p>}
+        {previewCsv.isPending && <p className="text-sm text-slate-500">Memeriksa produk, supplier, kategori, dan lot…</p>}
+        {previewCsv.data && (
+          <div className="space-y-2">
+            <p className="text-sm font-medium">
+              {previewCsv.data.valid
+                ? `${previewCsv.data.rows.length} produk siap disimpan.`
+                : `${previewCsv.data.errors.length} masalah perlu diperbaiki sebelum impor.`}
+            </p>
+            <div className="max-h-60 overflow-auto rounded border border-slate-200 bg-white">
+              <table className="w-full min-w-[32rem] text-left text-xs">
+                <thead className="sticky top-0 bg-slate-100"><tr><th className="px-2 py-1">Baris</th><th className="px-2 py-1">Produk</th><th className="px-2 py-1">Lot</th><th className="px-2 py-1">Pemeriksaan</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {previewCsv.data.rows.map((row) => (
+                    <tr key={`${row.line}-${row.sku ?? row.name}`}>
+                      <td className="px-2 py-1">{row.line}</td>
+                      <td className="px-2 py-1">{row.name}{row.sku ? ` · ${row.sku}` : ''}</td>
+                      <td className="px-2 py-1">{row.stock_line_count}</td>
+                      <td className="px-2 py-1">{row.errors.length ? row.errors.map((error) => `Baris ${error.line} · ${error.field}: ${error.message}`).join('; ') : 'Siap'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {editable && (
+              <button
+                type="button"
+                disabled={!previewCsv.data.valid || busy || editingId !== undefined || csvProducts.length === 0}
+                onClick={() => importCsv.mutate(csvProducts)}
+                className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+              >
+                {importCsv.isPending ? 'Mengimpor…' : 'Impor produk & stok awal'}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
 
       {editable && (
         <form onSubmit={submit} className="space-y-4">

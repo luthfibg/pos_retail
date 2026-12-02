@@ -732,6 +732,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
           'Tambahkan supplier dan kategori bila diperlukan; tahap ini boleh dikosongkan.',
           'Unduh templat CSV supplier atau kategori sesuai kolom yang tersedia.',
           'Buat produk bersama lot stok awal. Harga jual wajib; supplier dan kategori opsional.',
+          'Impor CSV produk & stok awal tersedia; baris dengan SKU atau barcode sama digabung menjadi beberapa lot.',
           'Masukkan piutang debitur atau konfirmasi tahap kosong.',
           'Periksa Kesimpulan. Data diposting saat Owner menyelesaikan migrasi.',
         ],
