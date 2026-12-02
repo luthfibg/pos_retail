@@ -78,9 +78,6 @@ export function FloatPolicyPage({ embedded = false }: { embedded?: boolean } = {
     <div className={pageClass(embedded, 'max-w-2xl')}>
       <div>
         <SettingsTitle embedded={embedded}>Uang yang disisakan di laci</SettingsTitle>
-        <p className="mt-1 text-sm text-slate-600">
-          Atur jumlah uang yang ditinggalkan di laci saat kasir jaga ditutup. Sisa uang lainnya akan disetorkan.
-        </p>
       </div>
 
       {!saved ? (
