@@ -56,13 +56,6 @@ export interface MigrationStockLine {
   product: MigrationStockProduct;
 }
 
-export interface MigrationStockLineInput {
-  product_id: number;
-  qty: Decimal;
-  unit_cost?: Decimal | null;
-  expiry_date?: string | null;
-}
-
 export interface MigrationStockSummary {
   line_count: number;
   product_count: number;
@@ -172,24 +165,6 @@ export interface MigrationProductDraftCsvPreview {
     name: string;
     stock_line_count: number;
     errors: Array<{ line: number; field: string; message: string }>;
-  }>;
-  errors: Array<{ line: number; field: string; message: string }>;
-}
-
-export interface MigrationStockImportRow {
-  line: number;
-  sku?: string;
-  barcode?: string;
-  qty: Decimal;
-  unit_cost?: Decimal | null;
-  expiry_date?: string | null;
-}
-
-export interface MigrationStockImportPreview {
-  valid: boolean;
-  rows: Array<MigrationStockImportRow & {
-    product: MigrationStockProduct | null;
-    errors: Array<{ field: string; message: string }>;
   }>;
   errors: Array<{ line: number; field: string; message: string }>;
 }

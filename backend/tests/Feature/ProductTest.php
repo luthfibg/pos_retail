@@ -92,6 +92,25 @@ class ProductTest extends SeededTestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'product.create', 'entity_id' => $id, 'actor_id' => $admin->id]);
     }
 
+    public function test_operational_product_creation_is_blocked_while_migration_is_in_progress(): void
+    {
+        $this->signIn('Admin');
+        $this->postJson('/api/migration/start')->assertCreated();
+
+        $this->createProduct([
+            'sku' => 'CUTOVER-PRODUCT',
+            'barcode' => 'CUTOVER-PRODUCT',
+            'name' => 'Produk di luar migrasi',
+            'sell_price' => 2500,
+            'unit_cost' => 1000,
+        ])->assertStatus(409)->assertJsonValidationErrors(['migration']);
+
+        $this->assertDatabaseMissing('products', [
+            'store_id' => $this->storeId(),
+            'sku' => 'CUTOVER-PRODUCT',
+        ]);
+    }
+
     public function test_admin_product_without_price_is_pending_price(): void
     {
         $this->signIn('Admin');

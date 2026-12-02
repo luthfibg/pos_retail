@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Field, inputCls } from '@/components/ui/Field';
@@ -9,6 +9,7 @@ import type {
 } from '@/lib/api/types';
 import { formatQty, formatRupiah } from '@/lib/format';
 import { migrationProductDraftCsvHeader, parseMigrationProductDraftCsv } from './parseCsv';
+import { parseStockBarcode } from './parseStockBarcode';
 
 type StockFormLine = { qty: string; unitCost: string; expiryDate: string };
 type ProductForm = {
@@ -104,6 +105,11 @@ export function MigrationProductDrafts({ editable }: { editable: boolean }) {
   const [csvProducts, setCsvProducts] = useState<MigrationProductDraftCsvProduct[]>([]);
   const [csvParseErrors, setCsvParseErrors] = useState<string[]>([]);
   const [csvFileName, setCsvFileName] = useState('');
+  const [scanValue, setScanValue] = useState('');
+  const [scanError, setScanError] = useState('');
+  const [scanNotice, setScanNotice] = useState('');
+  const scanInputRef = useRef<HTMLInputElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const draftsQuery = useQuery({
     queryKey: ['migration', 'product-drafts'],
     queryFn: migrationApi.productDrafts,
@@ -128,7 +134,11 @@ export function MigrationProductDrafts({ editable }: { editable: boolean }) {
     onSuccess: async () => {
       setForm(emptyForm());
       setEditingId(undefined);
+      setScanValue('');
+      setScanError('');
+      setScanNotice('');
       await refresh();
+      requestAnimationFrame(() => scanInputRef.current?.focus());
     },
   });
   const previewCsv = useMutation({ mutationFn: migrationApi.previewProductDraftImport });
@@ -166,6 +176,34 @@ export function MigrationProductDrafts({ editable }: { editable: boolean }) {
     }));
   }
 
+  function applyScannedBarcode() {
+    const parsed = parseStockBarcode(scanValue);
+    if (!parsed) return;
+    if (parsed.kind === 'error') {
+      setScanError(parsed.message);
+      setScanNotice('');
+      return;
+    }
+
+    const expiryDate = parsed.expiryDate;
+    setForm((current) => ({
+      ...current,
+      barcode: parsed.barcode,
+      trackExpiry: current.trackExpiry || expiryDate !== null,
+      stockLines: expiryDate === null
+        ? current.stockLines
+        : current.stockLines.map((line, index) => index === 0
+          ? { ...line, expiryDate }
+          : line),
+    }));
+    setScanValue('');
+    setScanError('');
+    setScanNotice(expiryDate
+      ? `Barcode produk dan tanggal kedaluwarsa ${expiryDate} diisi ke lot pertama.`
+      : 'Barcode produk berhasil diisi.');
+    requestAnimationFrame(() => nameInputRef.current?.focus());
+  }
+
   async function selectCsvFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -194,10 +232,10 @@ export function MigrationProductDrafts({ editable }: { editable: boolean }) {
   }
 
   return (
-    <div className="space-y-4 rounded-md border border-slate-200 p-3">
+    <div className="space-y-4">
       <div>
-        <h3 className="font-medium">Produk baru & stok awal</h3>
-        <p className="text-sm text-slate-600">Produk dan satu atau lebih lot stok disimpan bersama sebagai draft. Supplier dan kategori tidak wajib.</p>
+        <h3 className="font-medium">Produk baru + stok awal</h3>
+        <p className="text-sm text-slate-600">Untuk produk baru toko, isi produk dan stok awal di sini, bukan dari menu Stok Barang. Keduanya diposting bersama saat Owner menyelesaikan migrasi. Supplier dan kategori opsional.</p>
       </div>
       <ErrorNotice error={draftsQuery.error ?? catalogQuery.error ?? categoriesQuery.error ?? suppliersQuery.error ?? save.error ?? remove.error ?? previewCsv.error ?? importCsv.error} />
 
@@ -259,10 +297,44 @@ export function MigrationProductDrafts({ editable }: { editable: boolean }) {
       </div>
 
       {editable && (
+        <>
+        <div className="grid gap-3 rounded-md bg-slate-50 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+          <Field label="Scan barcode untuk mengisi produk" error={scanError}>
+            <input
+              ref={scanInputRef}
+              className={inputCls}
+              autoFocus={!editingPostedProduct}
+              disabled={editingPostedProduct}
+              value={scanValue}
+              placeholder="Pindai barcode, lalu tekan Enter"
+              onChange={(event) => {
+                setScanValue(event.target.value);
+                setScanError('');
+                setScanNotice('');
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  applyScannedBarcode();
+                }
+              }}
+            />
+          </Field>
+          <button
+            type="button"
+            disabled={!scanValue.trim() || editingPostedProduct}
+            onClick={applyScannedBarcode}
+            className="rounded-md border border-slate-300 px-3 py-2 text-sm disabled:opacity-50"
+          >
+            Gunakan barcode
+          </button>
+          {scanNotice && <p role="status" className="text-sm text-emerald-700 sm:col-span-2">{scanNotice}</p>}
+          <p className="text-xs text-slate-500 sm:col-span-2">Pemindaian mengisi identitas produk dan tidak mencari barcode di master data.</p>
+        </div>
         <form onSubmit={submit} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Nama produk">
-              <input className={inputCls} required maxLength={200} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} />
+              <input ref={nameInputRef} className={inputCls} required maxLength={200} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} />
             </Field>
             <Field label="SKU (opsional)">
               <input className={inputCls} disabled={editingPostedProduct} maxLength={40} value={form.sku} onChange={(event) => setForm((current) => ({ ...current, sku: event.target.value }))} />
@@ -349,6 +421,7 @@ export function MigrationProductDrafts({ editable }: { editable: boolean }) {
             </div>
           </div>
         </form>
+        </>
       )}
 
       {drafts.length > 0 && (
@@ -362,7 +435,7 @@ export function MigrationProductDrafts({ editable }: { editable: boolean }) {
                   <td className="px-3 py-2 tabular-nums">{formatRupiah(draft.sell_price)}</td>
                   <td className="px-3 py-2">{draft.stock_lines.map((line) => `${formatQty(line.qty)} ${draft.unit_name}${line.expiry_date ? ` · ${line.expiry_date}` : ''}`).join(', ')}</td>
                   {editable && <td className="whitespace-nowrap px-3 py-2 text-right">
-                    <button type="button" disabled={busy} onClick={() => { setEditingId(draft.id); setForm(formFromDraft(draft)); }} className="mr-3 underline">Ubah</button>
+                    <button type="button" disabled={busy} onClick={() => { setEditingId(draft.id); setForm(formFromDraft(draft)); setScanError(''); setScanNotice(''); }} className="mr-3 underline">Ubah</button>
                     <button type="button" disabled={busy} onClick={() => remove.mutate(draft.id)} className="text-red-700 underline">Hapus</button>
                   </td>}
                 </tr>

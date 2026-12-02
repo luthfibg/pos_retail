@@ -28,6 +28,7 @@ class ProductService
         private NumberSequence $sequences,
         private PurchaseRequisitionService $requisitions,
         private DiscountService $discounts,
+        private MigrationGate $migrationGate,
     ) {}
 
     /** @param array<string, mixed> $filters */
@@ -97,6 +98,12 @@ class ProductService
      */
     public function create(User $actor, int $storeId, array $data, bool $canSetPrice, bool $canActivate): array
     {
+        if ($this->migrationGate->isInProgress($storeId)) {
+            throw ValidationException::withMessages([
+                'migration' => ['Tambahkan produk beserta stok awal melalui tab Produk & Stok Awal selama migrasi berlangsung.'],
+            ])->status(409);
+        }
+
         $price = $data['sell_price'] ?? null;
 
         abort_if($price !== null && ! $canSetPrice, 403, 'Anda tidak berwenang menetapkan harga jual.');

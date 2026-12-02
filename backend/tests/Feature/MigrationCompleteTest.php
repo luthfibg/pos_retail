@@ -9,7 +9,7 @@ use Tests\SeededTestCase;
 
 class MigrationCompleteTest extends SeededTestCase
 {
-    /** @return array{owner_id: int, owner_username: string, product_id: int, customer_id: int, register_id: ?int} */
+    /** @return array{owner_id: int, owner_username: string, product_draft_id: int, product_sku: string, customer_id: int, register_id: ?int} */
     private function prepareConfirmedMigration(?string $registerAmount = null): array
     {
         $admin = $this->signIn('Admin', 'migration-admin');
@@ -28,18 +28,6 @@ class MigrationCompleteTest extends SeededTestCase
             'is_active' => true,
         ]);
 
-        $productId = (int) DB::table('products')->insertGetId([
-            'store_id' => $storeId,
-            'sku' => 'MIG-COMPLETE-1',
-            'barcode' => 'MIG-COMPLETE-1',
-            'name' => 'Produk Migrasi',
-            'unit_name' => 'pcs',
-            'track_expiry' => false,
-            'sell_price' => '5000.00',
-            'unit_cost' => '1000.0000',
-            'restock_quantity' => '0.000',
-            'status' => 'active',
-        ]);
         $customerId = (int) DB::table('customers')->insertGetId([
             'store_id' => $storeId,
             'customer_no' => 'MIG-COMPLETE-CUSTOMER',
@@ -49,6 +37,23 @@ class MigrationCompleteTest extends SeededTestCase
 
         $this->postJson('/api/migration/start')->assertCreated();
         $this->postJson('/api/migration/catalog/confirm')->assertOk();
+        $productDraftId = (int) $this->postJson('/api/migration/product-drafts', [
+            'sku' => 'MIG-COMPLETE-1',
+            'barcode' => 'MIG-COMPLETE-1',
+            'name' => 'Produk Migrasi',
+            'supplier_ids' => [],
+            'draft_supplier_ids' => [],
+            'category_id' => null,
+            'draft_category_id' => null,
+            'unit_name' => 'pcs',
+            'track_expiry' => false,
+            'sell_price' => '5000.00',
+            'unit_cost' => '1000.0000',
+            'min_stock' => '0',
+            'critical_stock' => '0',
+            'restock_quantity' => '0',
+            'stock_lines' => [['qty' => '3', 'unit_cost' => '1000.0000', 'expiry_date' => null]],
+        ])->assertCreated()->json('data.id');
         $cashInput = ['amount' => '1250.00', 'note' => null];
         $registerId = null;
         if ($registerAmount !== null) {
@@ -59,11 +64,6 @@ class MigrationCompleteTest extends SeededTestCase
         }
         $this->putJson('/api/migration/cash', $cashInput)->assertOk();
         $this->postJson('/api/migration/cash/confirm')->assertOk();
-        $this->postJson('/api/migration/stock-lines', ['items' => [[
-            'product_id' => $productId,
-            'qty' => '3',
-            'unit_cost' => '1000.0000',
-        ]]])->assertCreated();
         $this->postJson('/api/migration/stock/confirm', ['empty' => false])->assertOk();
         $this->postJson('/api/migration/receivable-lines', ['items' => [[
             'customer_id' => $customerId,
@@ -74,10 +74,22 @@ class MigrationCompleteTest extends SeededTestCase
         return [
             'owner_id' => (int) $owner->getKey(),
             'owner_username' => (string) $owner->getAttribute('username'),
-            'product_id' => $productId,
+            'product_draft_id' => $productDraftId,
+            'product_sku' => 'MIG-COMPLETE-1',
             'customer_id' => $customerId,
             'register_id' => $registerId,
         ];
+    }
+
+    /** @param array{product_sku: string} $migration */
+    private function migratedProductId(array $migration): int
+    {
+        $productId = DB::table('products')->where('store_id', $this->storeId())
+            ->where('sku', $migration['product_sku'])
+            ->value('id');
+        $this->assertNotNull($productId);
+
+        return (int) $productId;
     }
 
     /** @param array{owner_id: int, owner_username: string} $owner */
@@ -123,6 +135,7 @@ class MigrationCompleteTest extends SeededTestCase
             ->assertJsonPath('data.summary.receivables.customer_count', 1);
 
         $migration = DB::table('data_migrations')->where('store_id', $this->storeId())->first();
+        $productId = $this->migratedProductId($owner);
         $this->assertSame('completed', $migration->status);
         $this->assertNotNull($migration->cutover_date);
         $this->assertDatabaseHas('fund_ledger_entries', [
@@ -140,15 +153,12 @@ class MigrationCompleteTest extends SeededTestCase
             'action' => 'migration.complete',
             'entity_id' => (int) $migration->id,
         ]);
-        $this->assertSame(1, DB::table('inventory_movements')->where('product_id', $owner['product_id'])->count());
+        $this->assertSame(1, DB::table('inventory_movements')->where('product_id', $productId)->count());
 
         $this->putJson('/api/migration/cash', ['amount' => '0', 'note' => null])
             ->assertStatus(409)
             ->assertJsonValidationErrors(['status']);
-        $this->postJson('/api/migration/stock-lines', ['items' => [[
-            'product_id' => $owner['product_id'],
-            'qty' => '1',
-        ]]])->assertStatus(409)->assertJsonValidationErrors(['status']);
+        $this->postJson('/api/migration/stock-lines', ['items' => []])->assertStatus(405);
         $this->postJson('/api/migration/receivable-lines', ['items' => [[
             'customer_id' => $owner['customer_id'],
             'amount' => '1.00',
@@ -169,7 +179,7 @@ class MigrationCompleteTest extends SeededTestCase
             'status' => 'completed',
         ]);
         $this->assertNotNull(DB::table('data_migrations')->where('id', $migration->id)->value('summary'));
-        $this->assertSame(1, DB::table('inventory_movements')->where('product_id', $owner['product_id'])->count());
+        $this->assertSame(1, DB::table('inventory_movements')->where('product_id', $productId)->count());
         $this->assertSame(1, DB::table('fund_ledger_entries')->where('ref_id', $migration->id)->count());
     }
 
@@ -413,11 +423,12 @@ class MigrationCompleteTest extends SeededTestCase
     {
         $owner = $this->prepareConfirmedMigration('550.00');
         DB::table('data_migration_stock_lines')
-            ->where('product_id', $owner['product_id'])
+            ->where('draft_product_id', $owner['product_draft_id'])
             ->update(['unit_cost' => '1500.0000']);
         $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))->assertOk();
         $migrationId = (int) DB::table('data_migrations')->where('store_id', $this->storeId())->value('id');
-        $this->assertSame('1500.0000', DB::table('products')->where('id', $owner['product_id'])->value('unit_cost'));
+        $productId = $this->migratedProductId($owner);
+        $this->assertSame('1500.0000', DB::table('products')->where('id', $productId)->value('unit_cost'));
 
         $this->postJson('/api/migration/reset', $this->ownerCredentials($owner))
             ->assertOk()
@@ -432,7 +443,7 @@ class MigrationCompleteTest extends SeededTestCase
             'receivables_confirmed_at' => null,
         ]);
         $this->assertSame('0.000', DB::table('inventory_balances')
-            ->where('product_id', $owner['product_id'])
+            ->where('product_id', $productId)
             ->sum('qty_sellable'));
         $this->assertSame(2, DB::table('inventory_movements')
             ->where('data_migration_id', $migrationId)
@@ -444,7 +455,7 @@ class MigrationCompleteTest extends SeededTestCase
             'from_bucket' => 'sellable',
         ]);
         $this->assertSame(0, DB::table('customer_opening_receivables')->where('migration_id', $migrationId)->count());
-        $this->assertSame('1000.0000', DB::table('products')->where('id', $owner['product_id'])->value('unit_cost'));
+        $this->assertSame('1000.0000', DB::table('products')->where('id', $productId)->value('unit_cost'));
         $this->assertDatabaseHas('fund_ledger_entries', [
             'ref_type' => 'migration_reset',
             'ref_id' => $migrationId,
@@ -468,9 +479,9 @@ class MigrationCompleteTest extends SeededTestCase
             ->assertOk()
             ->assertJsonPath('data.status', 'completed');
         $this->assertSame('3.000', DB::table('inventory_balances')
-            ->where('product_id', $owner['product_id'])
+            ->where('product_id', $productId)
             ->sum('qty_sellable'));
-        $this->assertSame('1500.0000', DB::table('products')->where('id', $owner['product_id'])->value('unit_cost'));
+        $this->assertSame('1500.0000', DB::table('products')->where('id', $productId)->value('unit_cost'));
         $this->assertSame(1, DB::table('customer_opening_receivables')->where('migration_id', $migrationId)->count());
     }
 
@@ -551,12 +562,13 @@ class MigrationCompleteTest extends SeededTestCase
     {
         $owner = $this->prepareConfirmedMigration();
         $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))->assertOk();
+        $productId = $this->migratedProductId($owner);
         $migration = DB::table('data_migrations')->where('store_id', $this->storeId())->first();
         $admin = DB::table('users')->where('username', 'migration-admin')->first();
 
         DB::table('inventory_movements')->insert([
             'store_id' => $this->storeId(),
-            'product_id' => $owner['product_id'],
+            'product_id' => $productId,
             'qty' => '1.000',
             'movement_type' => 'adjustment',
             'ref_type' => 'test_adjustment',
@@ -695,6 +707,7 @@ class MigrationCompleteTest extends SeededTestCase
     public function test_completion_rolls_back_all_postings_when_pr_refresh_fails(): void
     {
         $owner = $this->prepareConfirmedMigration();
+        $migrationId = (int) DB::table('data_migrations')->where('store_id', $this->storeId())->value('id');
         $this->instance(
             PurchaseRequisitionService::class,
             \Mockery::mock(PurchaseRequisitionService::class, function ($mock): void {
@@ -711,7 +724,7 @@ class MigrationCompleteTest extends SeededTestCase
             'completed_at' => null,
         ]);
         $this->assertSame(0, DB::table('fund_ledger_entries')->where('ref_type', 'data_migration')->count());
-        $this->assertSame(0, DB::table('inventory_movements')->where('product_id', $owner['product_id'])->count());
+        $this->assertSame(0, DB::table('inventory_movements')->where('data_migration_id', $migrationId)->count());
         $this->assertSame(0, DB::table('customer_opening_receivables')->count());
     }
 
@@ -734,7 +747,8 @@ class MigrationCompleteTest extends SeededTestCase
             'completed_at' => null,
         ]);
         $this->assertSame(0, DB::table('fund_ledger_entries')->where('ref_type', 'data_migration')->count());
-        $this->assertSame(0, DB::table('inventory_movements')->where('product_id', $owner['product_id'])->count());
+        $migrationId = (int) DB::table('data_migrations')->where('store_id', $this->storeId())->value('id');
+        $this->assertSame(0, DB::table('inventory_movements')->where('data_migration_id', $migrationId)->count());
     }
 
     public function test_completion_requires_migration_manage_permission(): void

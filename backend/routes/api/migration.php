@@ -40,12 +40,6 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('migration/receivables/summary', [MigrationController::class, 'receivableSummary']);
         Route::post('migration/receivables/confirm', [MigrationController::class, 'confirmReceivables']);
         Route::get('migration/stock-lines', [MigrationController::class, 'stockLines']);
-        Route::post('migration/stock-lines', [MigrationController::class, 'storeStockLines']);
-        Route::post('migration/stock-lines/delete', [MigrationController::class, 'deleteStockLines']);
-        Route::post('migration/stock-lines/import-preview', [MigrationController::class, 'previewStockImport']);
-        Route::post('migration/stock-lines/import', [MigrationController::class, 'importStock']);
-        Route::patch('migration/stock-lines/{line}', [MigrationController::class, 'updateStockLine']);
-        Route::delete('migration/stock-lines/{line}', [MigrationController::class, 'deleteStockLine']);
         Route::get('migration/stock/summary', [MigrationController::class, 'stockSummary']);
         Route::post('migration/stock/confirm', [MigrationController::class, 'confirmStock']);
     });
