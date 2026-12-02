@@ -155,8 +155,14 @@ describe('parseMigrationProductDraftCsv', () => {
 
 describe('parseMigrationReceivableCsv', () => {
   const header = 'customer_no;ktp_no;name;phone;address;domicile;company_name;position;department;employment_type;employment_start_date;hrd_name;hrd_phone;supervisor_name;supervisor_phone;amount';
-  const row = (number: string, ktp: string, amount: string) =>
-    `${number};${ktp};Nama Debitur;08123456789;Alamat KTP;Alamat tinggal;Perusahaan;Staf;Produksi;permanent;2020-01-15;Nama HRD;08123456780;Nama Atasan;08123456781;${amount}`;
+  const row = (
+    number: string,
+    ktp: string,
+    amount: string,
+    employmentType = 'permanent',
+    employmentStartDate = '2020-01-15',
+  ) =>
+    `${number};${ktp};Nama Debitur;08123456789;Alamat KTP;Alamat tinggal;Perusahaan;Staf;Produksi;${employmentType};${employmentStartDate};Nama HRD;08123456780;Nama Atasan;08123456781;${amount}`;
 
   it('removes BOM and parses debtor balances separated by semicolons', () => {
     const result = parseMigrationReceivableCsv(`\uFEFF${header}\r\n${row('NIK-1', '1234567890123456', '12500.50')}`);
@@ -190,6 +196,42 @@ describe('parseMigrationReceivableCsv', () => {
     expect(result.errors).toEqual(expect.arrayContaining([
       { line: 2, field: 'amount', message: 'Nominal harus lebih dari 0, maksimal dua desimal, gunakan titik desimal.' },
       { line: 3, field: 'customer_no', message: 'Nomor debitur duplikat dalam berkas.' },
+    ]));
+  });
+
+  it('normalizes Indonesian employment statuses and day-first employment dates', () => {
+    const result = parseMigrationReceivableCsv([
+      header,
+      row('NIK-1', '1234567890123456', '100', 'permanen', '15/01/20'),
+      row('NIK-2', '1234567890123457', '200', 'kontrak', '16-02-21'),
+      row('NIK-3', '1234567890123458', '300', 'permanen', '17/03/2022'),
+      row('NIK-4', '1234567890123459', '400', 'kontrak', '18-04-2023'),
+    ].join('\n'));
+
+    expect(result.errors).toEqual([]);
+    expect(result.rows.map(({ employment_type, employment_start_date }) => ({
+      employment_type,
+      employment_start_date,
+    }))).toEqual([
+      { employment_type: 'permanent', employment_start_date: '2020-01-15' },
+      { employment_type: 'contract', employment_start_date: '2021-02-16' },
+      { employment_type: 'permanent', employment_start_date: '2022-03-17' },
+      { employment_type: 'contract', employment_start_date: '2023-04-18' },
+    ]);
+  });
+
+  it('rejects invalid employment dates and reports Indonesian status values', () => {
+    const result = parseMigrationReceivableCsv(
+      `${header}\n${row('NIK-1', '1234567890123456', '100', 'tetap', '31/02/20')}`,
+    );
+
+    expect(result.errors).toEqual(expect.arrayContaining([
+      { line: 2, field: 'employment_type', message: 'Isi permanen atau kontrak.' },
+      {
+        line: 2,
+        field: 'employment_start_date',
+        message: 'Tanggal harus memakai format YYYY-MM-DD, DD/MM/YY, DD-MM-YY, DD/MM/YYYY, atau DD-MM-YYYY.',
+      },
     ]));
   });
 });

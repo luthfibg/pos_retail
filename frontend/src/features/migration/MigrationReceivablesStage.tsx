@@ -293,6 +293,11 @@ export function MigrationReceivablesStage() {
             </div>
           )}
 
+          {editingId === null && (
+            <p className="text-xs text-slate-500">
+              Status kerja CSV: permanen atau kontrak. Tanggal mulai kerja menerima YYYY-MM-DD, DD/MM/YY, DD-MM-YY, DD/MM/YYYY, atau DD-MM-YYYY.
+            </p>
+          )}
           {csvError && <p role="alert" className="whitespace-pre-line text-sm text-red-700">{csvError}</p>}
           {previewCsv.isPending && <p className="text-sm text-slate-500">Memeriksa CSV…</p>}
           {importPreview && (
@@ -555,7 +560,7 @@ function CustomerProfileFields({
           }}
         >
           <option value="">Pilih status</option>
-          <option value="permanent">Tetap</option>
+          <option value="permanent">Permanen</option>
           <option value="contract">Kontrak</option>
         </select>
       </Field>

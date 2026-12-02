@@ -147,7 +147,7 @@ function validDate(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
-function normalizeProductExpiryDate(value: string): string | null {
+function normalizeMigrationDate(value: string): string | null {
   if (validDate(value)) return value;
 
   const match = /^(\d{1,2})([/-])(\d{1,2})\2(\d{2}|\d{4})$/.exec(value);
@@ -355,7 +355,7 @@ export function parseMigrationProductDraftCsv(source: string): ParsedMigrationPr
     if (values.stock_unit_cost && !/^\d{1,12}(?:\.\d{1,4})?$/.test(values.stock_unit_cost)) {
       addError('stock_unit_cost', 'HPP lot harus nonnegatif, maksimal 4 desimal, gunakan titik desimal.');
     }
-    const expiryDate = values.expiry_date ? normalizeProductExpiryDate(values.expiry_date) : null;
+    const expiryDate = values.expiry_date ? normalizeMigrationDate(values.expiry_date) : null;
     if (values.expiry_date && !expiryDate) {
       addError('expiry_date', 'Tanggal harus memakai format YYYY-MM-DD, DD/MM/YY, DD-MM-YY, DD/MM/YYYY, atau DD-MM-YYYY.');
     }
@@ -478,7 +478,7 @@ export function parseMigrationReceivableCsv(source: string): ParsedMigrationRece
       errors.push({ line: record.line, field: 'csv', message: 'Jumlah kolom tidak sesuai dengan header.' });
       invalid = true;
     }
-    for (const field of requiredHeaders.filter((item) => item !== 'amount')) {
+    for (const field of requiredHeaders.filter((item) => item !== 'amount' && item !== 'employment_type')) {
       if (!values[field]) {
         errors.push({ line: record.line, field, message: 'Kolom wajib diisi.' });
         invalid = true;
@@ -498,12 +498,25 @@ export function parseMigrationReceivableCsv(source: string): ParsedMigrationRece
         invalid = true;
       }
     }
-    if (values.employment_type && values.employment_type !== 'permanent' && values.employment_type !== 'contract') {
-      errors.push({ line: record.line, field: 'employment_type', message: 'Isi permanent atau contract.' });
+    const employmentTypeValue = values.employment_type.toLowerCase();
+    const employmentType = employmentTypeValue === 'permanent' || employmentTypeValue === 'permanen'
+      ? 'permanent'
+      : employmentTypeValue === 'contract' || employmentTypeValue === 'kontrak'
+        ? 'contract'
+        : null;
+    if (!employmentType) {
+      errors.push({ line: record.line, field: 'employment_type', message: 'Isi permanen atau kontrak.' });
       invalid = true;
     }
-    if (values.employment_start_date && !validDate(values.employment_start_date)) {
-      errors.push({ line: record.line, field: 'employment_start_date', message: 'Tanggal harus memakai format YYYY-MM-DD.' });
+    const employmentStartDate = values.employment_start_date
+      ? normalizeMigrationDate(values.employment_start_date)
+      : null;
+    if (values.employment_start_date && !employmentStartDate) {
+      errors.push({
+        line: record.line,
+        field: 'employment_start_date',
+        message: 'Tanggal harus memakai format YYYY-MM-DD, DD/MM/YY, DD-MM-YY, DD/MM/YYYY, atau DD-MM-YYYY.',
+      });
       invalid = true;
     }
     const customerKey = values.customer_no.toLowerCase();
@@ -522,7 +535,7 @@ export function parseMigrationReceivableCsv(source: string): ParsedMigrationRece
       errors.push({ line: record.line, field: 'amount', message: 'Nominal harus lebih dari 0, maksimal dua desimal, gunakan titik desimal.' });
       invalid = true;
     }
-    if (invalid || (values.employment_type !== 'permanent' && values.employment_type !== 'contract')) continue;
+    if (invalid || !employmentType || !employmentStartDate) continue;
 
     const profile: CustomerInput = {
       customer_no: values.customer_no,
@@ -534,8 +547,8 @@ export function parseMigrationReceivableCsv(source: string): ParsedMigrationRece
       company_name: values.company_name,
       position: values.position,
       department: values.department,
-      employment_type: values.employment_type,
-      employment_start_date: values.employment_start_date,
+      employment_type: employmentType,
+      employment_start_date: employmentStartDate,
       hrd_name: values.hrd_name,
       hrd_phone: values.hrd_phone,
       supervisor_name: values.supervisor_name,
