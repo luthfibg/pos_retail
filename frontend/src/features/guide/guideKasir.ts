@@ -399,7 +399,7 @@ export const KASIR_SECTIONS: GuideSection[] = [
         kind: 'list', title: 'Aturan',
         items: [
           'Harga, diskon, PPN, dan total dihitung server. Total tampil setelah Menghitung total….',
-          'Produk yang sedang diskon ditandai label Diskon (persen) di daftar pencarian dan di keranjang: harga asli dicoret, harga diskon dan jumlah hemat tampil. Struk mencantumkan persen dan nama diskon per barang.',
+          'Label diskon (%) tampil di pencarian dan keranjang. Harga asli dicoret; struk menampilkan harga diskon, penghematan, persen, dan nama diskon.',
           'Produk Menunggu harga atau Nonaktif tidak dapat dijual.',
           'Maks. 100 baris per transaksi. Qty maks. 99.999, maks. 3 desimal.',
           'Peringatan Stok tidak cukup tampil pada baris yang melebihi stok.',
