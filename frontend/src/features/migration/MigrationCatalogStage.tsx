@@ -168,6 +168,13 @@ export function MigrationCatalogStage() {
               </div>
             </form>
           )}
+          <a
+            href={`data:text/csv;charset=utf-8,%EF%BB%BF${encodeURIComponent('code;name;contact_name;phone;address\r\n')}`}
+            download="templat-supplier-migrasi.csv"
+            className="inline-block text-sm text-slate-700 underline"
+          >
+            Unduh templat CSV supplier
+          </a>
           {suppliers.length === 0 ? <p className="text-sm text-slate-500">Belum ada supplier draft.</p> : (
             <ul className="divide-y divide-slate-100">
               {suppliers.map((item) => (
@@ -191,6 +198,13 @@ export function MigrationCatalogStage() {
               {categoryId && <button type="button" onClick={() => { setCategoryName(''); setCategoryId(undefined); }} className="rounded-md border border-slate-300 px-3 py-2 text-sm">Batal</button>}
             </form>
           )}
+          <a
+            href={`data:text/csv;charset=utf-8,%EF%BB%BF${encodeURIComponent('name\r\n')}`}
+            download="templat-kategori-migrasi.csv"
+            className="inline-block text-sm text-slate-700 underline"
+          >
+            Unduh templat CSV kategori
+          </a>
           {categories.length === 0 ? <p className="text-sm text-slate-500">Belum ada kategori draft.</p> : (
             <ul className="divide-y divide-slate-100">
               {categories.map((item) => (

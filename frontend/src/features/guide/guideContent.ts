@@ -730,6 +730,7 @@ const ADMIN_SECTIONS: GuideSection[] = [
           'Klik Mulai Migrasi.',
           'Isi saldo kas besar dan saldo kasir; saldo kasir boleh dikosongkan.',
           'Tambahkan supplier dan kategori bila diperlukan; tahap ini boleh dikosongkan.',
+          'Unduh templat CSV supplier atau kategori sesuai kolom yang tersedia.',
           'Buat produk bersama lot stok awal. Harga jual wajib; supplier dan kategori opsional.',
           'Masukkan piutang debitur atau konfirmasi tahap kosong.',
           'Periksa Kesimpulan. Data diposting saat Owner menyelesaikan migrasi.',
