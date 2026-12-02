@@ -34,6 +34,7 @@ class ImportMigrationReceivablesRequest extends FormRequest
             'rows.*.supervisor_name' => ['required', 'string', 'max:150'],
             'rows.*.supervisor_phone' => ['required', 'string', 'max:30', 'regex:/^[+0-9()\-\s]{6,30}$/'],
             'rows.*.amount' => ['required', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
+            'rows.*.credit_limit' => ['required', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,2'],
         ];
     }
 }

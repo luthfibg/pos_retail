@@ -93,6 +93,10 @@ class MigrationResetService
             }
 
             $this->lockMigrationFundAccounts($storeId, (int) $migration->id);
+            $restoredCreditLimitCustomerIds = $this->restoreMigrationCreditLimits(
+                $storeId,
+                $summary['receivables']['credit_limits'] ?? [],
+            );
             $this->assertNoDownstreamUsage($storeId, $migration, $summary, $productIds, $customerIds, $products);
             $catalogDrafts = $this->assertNoDownstreamCatalogUsage($storeId, (int) $migration->id, $productIds);
 
@@ -206,6 +210,7 @@ class MigrationResetService
                     'status' => 'in_progress',
                     'deleted_customer_ids' => $deletedCustomerIds,
                     'retained_customer_ids' => $retainedCustomerIds,
+                    'restored_credit_limit_customer_ids' => $restoredCreditLimitCustomerIds,
                     'retained_inactive_product_ids' => $migrationProductIds,
                     'deleted_supplier_ids' => $catalogDrafts['supplier_ids'],
                     'deleted_category_ids' => $catalogDrafts['category_ids'],
@@ -217,6 +222,81 @@ class MigrationResetService
 
             return ['status' => 'in_progress'];
         });
+    }
+
+    /**
+     * @param  list<array{customer_id: int, previous_record_id: int|null, migration_record_id: int, migration_limit: string}>  $snapshots
+     * @return list<int>
+     */
+    private function restoreMigrationCreditLimits(int $storeId, array $snapshots): array
+    {
+        $restored = [];
+        foreach ($snapshots as $snapshot) {
+            $customerId = (int) $snapshot['customer_id'];
+            $migrationRecordId = (int) $snapshot['migration_record_id'];
+            $previousRecordId = $snapshot['previous_record_id'] === null
+                ? null
+                : (int) $snapshot['previous_record_id'];
+
+            if ($migrationRecordId === $previousRecordId) {
+                continue;
+            }
+
+            $customerExists = DB::table('customers')
+                ->where('store_id', $storeId)
+                ->where('id', $customerId)
+                ->exists();
+            if (! $customerExists) {
+                throw ValidationException::withMessages([
+                    'migration' => ['Debitur batas kredit migrasi tidak ditemukan; reset ditolak demi menjaga data.'],
+                ])->status(409);
+            }
+
+            $record = DB::table('customer_credit_limits')
+                ->where('customer_id', $customerId)
+                ->where('id', $migrationRecordId)
+                ->lockForUpdate()
+                ->first(['id', 'limit_amount']);
+            $current = DB::table('customer_credit_limits')
+                ->where('customer_id', $customerId)
+                ->orderByDesc('effective_from')
+                ->orderByDesc('id')
+                ->lockForUpdate()
+                ->first(['id']);
+            if ($record === null || $current === null || (int) $current->id !== $migrationRecordId
+                || Decimal::money((string) $record->limit_amount) !== Decimal::money((string) $snapshot['migration_limit'])) {
+                throw ValidationException::withMessages([
+                    'migration' => ['Batas kredit debitur berubah setelah cutover; reset ditolak demi menjaga perubahan operasional.'],
+                ])->status(409);
+            }
+
+            if ($previousRecordId !== null) {
+                $previous = DB::table('customer_credit_limits')
+                    ->where('customer_id', $customerId)
+                    ->where('id', $previousRecordId)
+                    ->exists();
+                if (! $previous) {
+                    throw ValidationException::withMessages([
+                        'migration' => ['Riwayat batas kredit sebelum migrasi tidak ditemukan; reset ditolak demi menjaga data.'],
+                    ])->status(409);
+                }
+            }
+
+            DB::table('customer_credit_limits')->where('id', $migrationRecordId)->delete();
+            $restoredCurrentId = DB::table('customer_credit_limits')
+                ->where('customer_id', $customerId)
+                ->orderByDesc('effective_from')
+                ->orderByDesc('id')
+                ->value('id');
+            if (($restoredCurrentId === null ? null : (int) $restoredCurrentId) !== $previousRecordId) {
+                throw ValidationException::withMessages([
+                    'migration' => ['Riwayat batas kredit tidak dapat dipulihkan dengan aman; reset ditolak.'],
+                ])->status(409);
+            }
+            $restored[] = $customerId;
+        }
+
+        return $restored;
     }
 
     /**

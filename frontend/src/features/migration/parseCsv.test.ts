@@ -154,15 +154,16 @@ describe('parseMigrationProductDraftCsv', () => {
 });
 
 describe('parseMigrationReceivableCsv', () => {
-  const header = 'customer_no;ktp_no;name;phone;address;domicile;company_name;position;department;employment_type;employment_start_date;hrd_name;hrd_phone;supervisor_name;supervisor_phone;amount';
+  const header = 'customer_no;ktp_no;name;phone;address;domicile;company_name;position;department;employment_type;employment_start_date;hrd_name;hrd_phone;supervisor_name;supervisor_phone;amount;credit_limit';
   const row = (
     number: string,
     ktp: string,
     amount: string,
     employmentType = 'permanent',
     employmentStartDate = '2020-01-15',
+    creditLimit = '0',
   ) =>
-    `${number};${ktp};Nama Debitur;08123456789;Alamat KTP;Alamat tinggal;Perusahaan;Staf;Produksi;${employmentType};${employmentStartDate};Nama HRD;08123456780;Nama Atasan;08123456781;${amount}`;
+    `${number};${ktp};Nama Debitur;08123456789;Alamat KTP;Alamat tinggal;Perusahaan;Staf;Produksi;${employmentType};${employmentStartDate};Nama HRD;08123456780;Nama Atasan;08123456781;${amount};${creditLimit}`;
 
   it('removes BOM and parses debtor balances separated by semicolons', () => {
     const result = parseMigrationReceivableCsv(`\uFEFF${header}\r\n${row('NIK-1', '1234567890123456', '12500.50')}`);
@@ -185,6 +186,7 @@ describe('parseMigrationReceivableCsv', () => {
         supervisor_name: 'Nama Atasan',
         supervisor_phone: '08123456781',
         amount: '12500.50',
+        credit_limit: '0',
       }],
       errors: [],
     });
@@ -197,6 +199,15 @@ describe('parseMigrationReceivableCsv', () => {
       { line: 2, field: 'amount', message: 'Nominal harus lebih dari 0, maksimal dua desimal, gunakan titik desimal.' },
       { line: 3, field: 'customer_no', message: 'Nomor debitur duplikat dalam berkas.' },
     ]));
+  });
+
+  it('accepts a zero credit limit and rejects an invalid or missing limit', () => {
+    const accepted = parseMigrationReceivableCsv(`${header}\n${row('NIK-1', '1234567890123456', '100', 'permanen', '2020-01-15', '0')}`);
+    const rejected = parseMigrationReceivableCsv(`${header}\n${row('NIK-2', '1234567890123457', '100', 'permanen', '2020-01-15', '-1')}\n${row('NIK-3', '1234567890123458', '100', 'permanen', '2020-01-15', '')}`);
+
+    expect(accepted.errors).toEqual([]);
+    expect(accepted.rows[0]?.credit_limit).toBe('0');
+    expect(rejected.errors.filter((error) => error.field === 'credit_limit')).toHaveLength(2);
   });
 
   it('normalizes Indonesian employment statuses and day-first employment dates', () => {

@@ -184,6 +184,7 @@ class MigrationFinalizer
                     'line_count' => $receivables['line_count'],
                     'customer_count' => $receivables['customer_count'],
                     'total' => $receivables['total'],
+                    'credit_limits' => $receivables['credit_limits'],
                 ],
             ];
             $completedAt = now();

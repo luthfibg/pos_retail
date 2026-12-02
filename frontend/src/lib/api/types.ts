@@ -196,12 +196,13 @@ export interface MigrationReceivableLine {
   supervisor_name: string | null;
   supervisor_phone: string | null;
   amount: Decimal;
+  credit_limit: Decimal;
   created_at: string;
 }
 
 export type MigrationReceivableDraftInput =
-  | { customer_id: number; amount: string }
-  | (CustomerInput & { amount: string });
+  | { customer_id: number; amount: string; credit_limit: string }
+  | (CustomerInput & { amount: string; credit_limit: string });
 
 export interface MigrationReceivableSummary {
   line_count: number;
@@ -211,6 +212,7 @@ export interface MigrationReceivableSummary {
 export interface MigrationReceivableImportRow extends CustomerInput {
   line: number;
   amount: Decimal;
+  credit_limit: Decimal;
 }
 
 export interface MigrationReceivableImportPreview {
@@ -220,6 +222,7 @@ export interface MigrationReceivableImportPreview {
     customer_no: string;
     profile: CustomerInput;
     amount: Decimal;
+    credit_limit: Decimal;
     customer: MigrationReceivableCustomer | null;
     is_new_customer: boolean;
     errors: Array<{ field: string; message: string }>;

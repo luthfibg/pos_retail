@@ -33,12 +33,15 @@ export function MigrationReceivablesStage() {
   const [profileValues, setProfileValues] = useState<CustomerFormValues>(emptyCustomer);
   const [profileErrors, setProfileErrors] = useState<Partial<Record<keyof CustomerInput, string>>>({});
   const [amount, setAmount] = useState('');
+  const [creditLimit, setCreditLimit] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingAmount, setEditingAmount] = useState('');
+  const [editingCreditLimit, setEditingCreditLimit] = useState('');
   const [editingProfileId, setEditingProfileId] = useState<number | null>(null);
   const [editingProfileValues, setEditingProfileValues] = useState<CustomerFormValues>(emptyCustomer);
   const [editingProfileErrors, setEditingProfileErrors] = useState<Partial<Record<keyof CustomerInput, string>>>({});
   const [editingProfileAmount, setEditingProfileAmount] = useState('');
+  const [editingProfileCreditLimit, setEditingProfileCreditLimit] = useState('');
   const [importRows, setImportRows] = useState<MigrationReceivableImportRow[]>([]);
   const [importPreview, setImportPreview] = useState<MigrationReceivableImportPreview | null>(null);
   const [csvError, setCsvError] = useState('');
@@ -79,6 +82,7 @@ export function MigrationReceivablesStage() {
       setProfileValues(emptyCustomer());
       setProfileErrors({});
       setAmount('');
+      setCreditLimit('');
       setEmptyAssertion(false);
       setEditingConfirmed(false);
       setPage(1);
@@ -86,10 +90,11 @@ export function MigrationReceivablesStage() {
     },
   });
   const updateLine = useMutation({
-    mutationFn: ({ id, input }: { id: number; input: { amount: string } & Partial<CustomerInput> }) => migrationApi.updateReceivableLine(id, input),
+    mutationFn: ({ id, input }: { id: number; input: { amount: string; credit_limit: string } & Partial<CustomerInput> }) => migrationApi.updateReceivableLine(id, input),
     onSuccess: async () => {
       setEditingId(null);
       setEditingAmount('');
+      setEditingCreditLimit('');
       setEditingProfileId(null);
       setEditingProfileErrors({});
       setEditingConfirmed(false);
@@ -142,9 +147,10 @@ export function MigrationReceivablesStage() {
 
   function submitLine(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount)) return;
+    if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount)
+      || !/^\d{1,12}(?:\.\d{1,2})?$/.test(creditLimit)) return;
     if (selectedCustomer) {
-      createLine.mutate([{ customer_id: selectedCustomer.id, amount }]);
+      createLine.mutate([{ customer_id: selectedCustomer.id, amount, credit_limit: creditLimit }]);
       return;
     }
 
@@ -152,17 +158,18 @@ export function MigrationReceivablesStage() {
     setProfileErrors(errors);
     const profile = buildCustomerCreate(profileValues);
     if (Object.keys(errors).length > 0 || !profile) return;
-    createLine.mutate([{ ...profile, amount }]);
+    createLine.mutate([{ ...profile, amount, credit_limit: creditLimit }]);
   }
 
   function submitProfileEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (editingProfileId === null || !/^\d{1,12}(?:\.\d{1,2})?$/.test(editingProfileAmount) || !/[1-9]/.test(editingProfileAmount)) return;
+    if (editingProfileId === null || !/^\d{1,12}(?:\.\d{1,2})?$/.test(editingProfileAmount)
+      || !/[1-9]/.test(editingProfileAmount) || !/^\d{1,12}(?:\.\d{1,2})?$/.test(editingProfileCreditLimit)) return;
     const errors = validateCustomer(editingProfileValues);
     setEditingProfileErrors(errors);
     const profile = buildCustomerCreate(editingProfileValues);
     if (Object.keys(errors).length > 0 || !profile) return;
-    updateLine.mutate({ id: editingProfileId, input: { ...profile, amount: editingProfileAmount } });
+    updateLine.mutate({ id: editingProfileId, input: { ...profile, amount: editingProfileAmount, credit_limit: editingProfileCreditLimit } });
   }
 
   async function selectCsvFile(event: ChangeEvent<HTMLInputElement>) {
@@ -270,7 +277,10 @@ export function MigrationReceivablesStage() {
               <Field label="Saldo piutang">
                 <LocalDecimalInput className={inputCls} kind="price" required min="0.01" value={amount} disabled={busy} onChange={setAmount} />
               </Field>
-              <button type="submit" disabled={busy || !/^\d{1,12}(?:\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount)} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">
+              <Field label="Batas kredit awal (0 = tanpa fasilitas)">
+                <LocalDecimalInput className={inputCls} kind="price" required min="0" value={creditLimit} disabled={busy} onChange={setCreditLimit} />
+              </Field>
+              <button type="submit" disabled={busy || !/^\d{1,12}(?:\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount) || !/^\d{1,12}(?:\.\d{1,2})?$/.test(creditLimit)} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">
                 {createLine.isPending ? 'Menyimpan…' : selectedCustomer ? 'Tambah saldo awal' : 'Simpan profil dan saldo'}
               </button>
             </div>
@@ -283,7 +293,7 @@ export function MigrationReceivablesStage() {
                 <input type="file" accept=".csv,text/csv" className="sr-only" onChange={selectCsvFile} />
               </label>
               <a
-                href={`data:text/csv;charset=utf-8,%EF%BB%BF${encodeURIComponent('customer_no;ktp_no;name;phone;address;domicile;company_name;position;department;employment_type;employment_start_date;hrd_name;hrd_phone;supervisor_name;supervisor_phone;amount\r\n')}`}
+                href={`data:text/csv;charset=utf-8,%EF%BB%BF${encodeURIComponent('customer_no;ktp_no;name;phone;address;domicile;company_name;position;department;employment_type;employment_start_date;hrd_name;hrd_phone;supervisor_name;supervisor_phone;amount;credit_limit\r\n')}`}
                 download="templat-piutang-awal.csv"
                 className="text-sm text-slate-700 underline"
               >
@@ -305,13 +315,14 @@ export function MigrationReceivablesStage() {
               <p className="text-sm font-medium">{importPreview.valid ? `${importPreview.rows.length} baris siap disimpan.` : `${importPreview.errors.length} baris perlu diperbaiki.`}</p>
               <div className="max-h-60 overflow-auto rounded border border-slate-200">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-2 py-2">Baris</th><th className="px-2 py-2">Debitur</th><th className="px-2 py-2 text-right">Saldo</th><th className="px-2 py-2">Hasil</th></tr></thead>
+                  <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-2 py-2">Baris</th><th className="px-2 py-2">Debitur</th><th className="px-2 py-2 text-right">Saldo</th><th className="px-2 py-2 text-right">Batas kredit</th><th className="px-2 py-2">Hasil</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {importPreview.rows.map((row) => (
                       <tr key={`${row.line}-${row.customer_no}`}>
                         <td className="px-2 py-2">{row.line}</td>
                         <td className="px-2 py-2">{row.customer ? `${row.customer.customer_no} · ${row.customer.name}` : `${row.profile.customer_no} · ${row.profile.name}`}</td>
                         <td className="px-2 py-2 text-right tabular-nums">{formatRupiah(row.amount)}</td>
+                        <td className="px-2 py-2 text-right tabular-nums">{formatRupiah(row.credit_limit)}</td>
                         <td className="px-2 py-2">{row.errors.length ? row.errors.map((item) => item.message).join(' ') : row.is_new_customer ? 'Profil baru' : 'Debitur terdaftar'}</td>
                       </tr>
                     ))}
@@ -334,7 +345,10 @@ export function MigrationReceivablesStage() {
             <Field label="Saldo piutang">
               <LocalDecimalInput className={inputCls} kind="price" required min="0.01" value={editingProfileAmount} disabled={busy} onChange={setEditingProfileAmount} />
             </Field>
-            <button type="submit" disabled={busy || !/^\d{1,12}(?:\.\d{1,2})?$/.test(editingProfileAmount) || !/[1-9]/.test(editingProfileAmount)} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">
+            <Field label="Batas kredit awal (0 = tanpa fasilitas)">
+              <LocalDecimalInput className={inputCls} kind="price" required min="0" value={editingProfileCreditLimit} disabled={busy} onChange={setEditingProfileCreditLimit} />
+            </Field>
+            <button type="submit" disabled={busy || !/^\d{1,12}(?:\.\d{1,2})?$/.test(editingProfileAmount) || !/[1-9]/.test(editingProfileAmount) || !/^\d{1,12}(?:\.\d{1,2})?$/.test(editingProfileCreditLimit)} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">
               Simpan profil
             </button>
             <button type="button" disabled={busy} onClick={() => { setEditingProfileId(null); setEditingProfileErrors({}); }} className="rounded-md border border-slate-300 px-3 py-2 text-sm">
@@ -360,7 +374,7 @@ export function MigrationReceivablesStage() {
           <thead className="bg-slate-50 text-xs text-slate-500">
             <tr>
               {!locked && <th className="px-3 py-2"><input type="checkbox" aria-label="Pilih semua baris di halaman" checked={allSelected} onChange={() => setSelectedIds((ids) => allSelected ? ids.filter((id) => !pageIds.includes(id)) : [...new Set([...ids, ...pageIds])])} /></th>}
-              <th className="px-3 py-2">Debitur</th><th className="px-3 py-2">Divisi/Bagian</th><th className="px-3 py-2 text-right">Saldo awal</th>{!locked && <th className="px-3 py-2">Tindakan</th>}
+              <th className="px-3 py-2">Debitur</th><th className="px-3 py-2">Divisi/Bagian</th><th className="px-3 py-2 text-right">Saldo awal</th><th className="px-3 py-2 text-right">Batas kredit</th>{!locked && <th className="px-3 py-2">Tindakan</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -372,12 +386,14 @@ export function MigrationReceivablesStage() {
                 selected={selectedIds.includes(line.id)}
                 editing={editingId === line.id}
                 editingAmount={editingAmount}
+                editingCreditLimit={editingCreditLimit}
                 onSelect={() => setSelectedIds((ids) => ids.includes(line.id) ? ids.filter((id) => id !== line.id) : [...ids, line.id])}
-                onEdit={() => { setEditingProfileId(null); setEditingId(line.id); setEditingAmount(line.amount); }}
+                onEdit={() => { setEditingProfileId(null); setEditingId(line.id); setEditingAmount(line.amount); setEditingCreditLimit(line.credit_limit); }}
                 onEditProfile={() => {
                   setEditingId(null);
                   setEditingProfileId(line.id);
                   setEditingProfileAmount(line.amount);
+                  setEditingProfileCreditLimit(line.credit_limit);
                   setEditingProfileValues({
                     customer_no: line.customer_no,
                     ktp_no: line.ktp_no ?? '',
@@ -398,13 +414,14 @@ export function MigrationReceivablesStage() {
                   setEditingProfileErrors({});
                 }}
                 onAmountChange={setEditingAmount}
-                onSave={() => updateLine.mutate({ id: line.id, input: { amount: editingAmount } })}
-                onCancel={() => { setEditingId(null); setEditingAmount(''); }}
+                onCreditLimitChange={setEditingCreditLimit}
+                onSave={() => updateLine.mutate({ id: line.id, input: { amount: editingAmount, credit_limit: editingCreditLimit } })}
+                onCancel={() => { setEditingId(null); setEditingAmount(''); setEditingCreditLimit(''); }}
                 onDelete={() => deleteLines.mutate([line.id])}
                 disabled={busy}
               />
             ))}
-            {lines.length === 0 && <tr><td colSpan={locked ? 3 : 5} className="px-3 py-6 text-center text-slate-500">Belum ada saldo piutang awal.</td></tr>}
+            {lines.length === 0 && <tr><td colSpan={locked ? 4 : 6} className="px-3 py-6 text-center text-slate-500">Belum ada saldo piutang awal.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -445,10 +462,12 @@ function ReceivableRow({
   selected,
   editing,
   editingAmount,
+  editingCreditLimit,
   onSelect,
   onEdit,
   onEditProfile,
   onAmountChange,
+  onCreditLimitChange,
   onSave,
   onCancel,
   onDelete,
@@ -459,10 +478,12 @@ function ReceivableRow({
   selected: boolean;
   editing: boolean;
   editingAmount: string;
+  editingCreditLimit: string;
   onSelect: () => void;
   onEdit: () => void;
   onEditProfile: () => void;
   onAmountChange: (value: string) => void;
+  onCreditLimitChange: (value: string) => void;
   onSave: () => void;
   onCancel: () => void;
   onDelete: () => void;
@@ -476,11 +497,14 @@ function ReceivableRow({
       <td className="px-3 py-2 text-right tabular-nums">
         {editing ? <LocalDecimalInput className={`${inputCls} min-w-32`} kind="price" min="0.01" value={editingAmount} onChange={onAmountChange} /> : formatRupiah(line.amount)}
       </td>
+      <td className="px-3 py-2 text-right tabular-nums">
+        {editing ? <LocalDecimalInput className={`${inputCls} min-w-32`} kind="price" min="0" value={editingCreditLimit} onChange={onCreditLimitChange} /> : formatRupiah(line.credit_limit)}
+      </td>
       {!locked && (
         <td className="px-3 py-2">
           {editing ? (
             <div className="flex gap-2">
-              <button type="button" disabled={disabled || !/^\d{1,12}(?:\.\d{1,2})?$/.test(editingAmount) || !/[1-9]/.test(editingAmount)} onClick={onSave} className="text-sm underline disabled:opacity-50">Simpan</button>
+              <button type="button" disabled={disabled || !/^\d{1,12}(?:\.\d{1,2})?$/.test(editingAmount) || !/[1-9]/.test(editingAmount) || !/^\d{1,12}(?:\.\d{1,2})?$/.test(editingCreditLimit)} onClick={onSave} className="text-sm underline disabled:opacity-50">Simpan</button>
               <button type="button" disabled={disabled} onClick={onCancel} className="text-sm underline">Batal</button>
             </div>
           ) : (

@@ -39,6 +39,7 @@ class StoreMigrationReceivableLinesRequest extends FormRequest
                 'items.*' => ['required', 'array'],
                 'items.*.customer_id' => ['nullable', 'integer', 'min:1'],
                 'items.*.amount' => ['required', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
+                'items.*.credit_limit' => ['required', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,2'],
             ];
             foreach ($profileRules as $field => $fieldRules) {
                 $rules["items.*.{$field}"] = array_map(
@@ -55,6 +56,7 @@ class StoreMigrationReceivableLinesRequest extends FormRequest
         return [
             'customer_id' => ['nullable', 'integer', 'min:1'],
             'amount' => ['required', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
+            'credit_limit' => ['required', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,2'],
         ] + $profileRules;
     }
 }

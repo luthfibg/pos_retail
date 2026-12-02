@@ -396,6 +396,7 @@ class BillingTest extends SeededTestCase
             $this->postJson('/api/migration/receivable-lines', [
                 'customer_id' => $customer,
                 'amount' => '500.00',
+                'credit_limit' => '800.00',
             ])->assertCreated();
             $this->postJson('/api/migration/receivables/confirm')->assertOk();
 

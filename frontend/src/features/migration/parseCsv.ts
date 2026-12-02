@@ -445,7 +445,7 @@ export function parseMigrationReceivableCsv(source: string): ParsedMigrationRece
   const requiredHeaders = [
     'customer_no', 'ktp_no', 'name', 'phone', 'address', 'domicile', 'company_name',
     'position', 'department', 'employment_type', 'employment_start_date', 'hrd_name',
-    'hrd_phone', 'supervisor_name', 'supervisor_phone', 'amount',
+    'hrd_phone', 'supervisor_name', 'supervisor_phone', 'amount', 'credit_limit',
   ] as const;
   if (new Set(headers).size !== headers.length) {
     errors.push({ line: headerRecord.line, field: 'header', message: 'Nama kolom tidak boleh berulang.' });
@@ -478,7 +478,7 @@ export function parseMigrationReceivableCsv(source: string): ParsedMigrationRece
       errors.push({ line: record.line, field: 'csv', message: 'Jumlah kolom tidak sesuai dengan header.' });
       invalid = true;
     }
-    for (const field of requiredHeaders.filter((item) => item !== 'amount' && item !== 'employment_type')) {
+    for (const field of requiredHeaders.filter((item) => !['amount', 'credit_limit', 'employment_type'].includes(item))) {
       if (!values[field]) {
         errors.push({ line: record.line, field, message: 'Kolom wajib diisi.' });
         invalid = true;
@@ -535,6 +535,10 @@ export function parseMigrationReceivableCsv(source: string): ParsedMigrationRece
       errors.push({ line: record.line, field: 'amount', message: 'Nominal harus lebih dari 0, maksimal dua desimal, gunakan titik desimal.' });
       invalid = true;
     }
+    if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(values.credit_limit)) {
+      errors.push({ line: record.line, field: 'credit_limit', message: 'Batas kredit wajib diisi, tidak boleh negatif, maksimal dua desimal, gunakan titik desimal; 0 berarti tanpa fasilitas kredit.' });
+      invalid = true;
+    }
     if (invalid || !employmentType || !employmentStartDate) continue;
 
     const profile: CustomerInput = {
@@ -554,7 +558,7 @@ export function parseMigrationReceivableCsv(source: string): ParsedMigrationRece
       supervisor_name: values.supervisor_name,
       supervisor_phone: values.supervisor_phone,
     };
-    rows.push({ line: record.line, ...profile, amount: values.amount });
+    rows.push({ line: record.line, ...profile, amount: values.amount, credit_limit: values.credit_limit });
   }
 
   return { rows, errors };

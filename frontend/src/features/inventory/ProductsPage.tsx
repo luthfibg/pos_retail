@@ -23,7 +23,7 @@ const STATUS_LABEL: Record<ProductStatus, string> = {
 
 export function ProductsPage() {
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState<ProductStatus | ''>('');
+  const [status, setStatus] = useState<ProductStatus | ''>('active');
   const [categoryId, setCategoryId] = useState<number | ''>('');
   const [page, setPage] = useState(1);
   const debouncedQ = useDebounce(q);

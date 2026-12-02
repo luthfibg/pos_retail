@@ -68,6 +68,7 @@ class MigrationCompleteTest extends SeededTestCase
         $this->postJson('/api/migration/receivable-lines', ['items' => [[
             'customer_id' => $customerId,
             'amount' => '325.00',
+            'credit_limit' => '0',
         ]]])->assertCreated();
         $this->postJson('/api/migration/receivables/confirm', ['empty' => false])->assertOk();
 
@@ -149,6 +150,10 @@ class MigrationCompleteTest extends SeededTestCase
             'customer_id' => $owner['customer_id'],
             'amount' => '325.00',
         ]);
+        $this->assertDatabaseHas('customer_credit_limits', [
+            'customer_id' => $owner['customer_id'],
+            'limit_amount' => '0.00',
+        ]);
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'migration.complete',
             'entity_id' => (int) $migration->id,
@@ -162,6 +167,7 @@ class MigrationCompleteTest extends SeededTestCase
         $this->postJson('/api/migration/receivable-lines', ['items' => [[
             'customer_id' => $owner['customer_id'],
             'amount' => '1.00',
+            'credit_limit' => '0',
         ]]])->assertStatus(409)->assertJsonValidationErrors(['status']);
         $this->getJson('/api/migration/summary')
             ->assertOk()
@@ -422,6 +428,13 @@ class MigrationCompleteTest extends SeededTestCase
     public function test_reset_reverses_postings_and_reopens_migration_for_a_new_completion(): void
     {
         $owner = $this->prepareConfirmedMigration('550.00');
+        $adminId = (int) DB::table('users')->where('username', 'migration-admin')->value('id');
+        DB::table('customer_credit_limits')->insert([
+            'customer_id' => $owner['customer_id'],
+            'limit_amount' => '800.00',
+            'effective_from' => '2020-01-01 00:00:00',
+            'set_by' => $adminId,
+        ]);
         DB::table('data_migration_stock_lines')
             ->where('draft_product_id', $owner['product_draft_id'])
             ->update(['unit_cost' => '1500.0000']);
@@ -429,6 +442,13 @@ class MigrationCompleteTest extends SeededTestCase
         $migrationId = (int) DB::table('data_migrations')->where('store_id', $this->storeId())->value('id');
         $productId = $this->migratedProductId($owner);
         $this->assertSame('1500.0000', DB::table('products')->where('id', $productId)->value('unit_cost'));
+        $summary = json_decode((string) DB::table('data_migrations')->where('id', $migrationId)->value('summary'), true);
+        $this->assertSame('0.00', $summary['receivables']['credit_limits'][0]['migration_limit']);
+        $this->assertSame('0.00', DB::table('customer_credit_limits')
+            ->where('customer_id', $owner['customer_id'])
+            ->orderByDesc('effective_from')
+            ->orderByDesc('id')
+            ->value('limit_amount'));
 
         $this->postJson('/api/migration/reset', $this->ownerCredentials($owner))
             ->assertOk()
@@ -455,6 +475,11 @@ class MigrationCompleteTest extends SeededTestCase
             'from_bucket' => 'sellable',
         ]);
         $this->assertSame(0, DB::table('customer_opening_receivables')->where('migration_id', $migrationId)->count());
+        $this->assertSame('800.00', DB::table('customer_credit_limits')
+            ->where('customer_id', $owner['customer_id'])
+            ->orderByDesc('effective_from')
+            ->orderByDesc('id')
+            ->value('limit_amount'));
         $this->assertSame('1000.0000', DB::table('products')->where('id', $productId)->value('unit_cost'));
         $this->assertDatabaseHas('fund_ledger_entries', [
             'ref_type' => 'migration_reset',
@@ -485,6 +510,32 @@ class MigrationCompleteTest extends SeededTestCase
         $this->assertSame(1, DB::table('customer_opening_receivables')->where('migration_id', $migrationId)->count());
     }
 
+    public function test_reset_is_blocked_if_credit_limit_changes_after_cutover(): void
+    {
+        $owner = $this->prepareConfirmedMigration();
+        $this->postJson('/api/migration/complete', $this->ownerCredentials($owner))->assertOk();
+        $adminId = (int) DB::table('users')->where('username', 'migration-admin')->value('id');
+        DB::table('customer_credit_limits')->insert([
+            'customer_id' => $owner['customer_id'],
+            'limit_amount' => '900.00',
+            'effective_from' => now()->addSecond(),
+            'set_by' => $adminId,
+        ]);
+
+        $this->postJson('/api/migration/reset', $this->ownerCredentials($owner))
+            ->assertStatus(409)
+            ->assertJsonValidationErrors(['migration']);
+        $this->assertDatabaseHas('data_migrations', [
+            'store_id' => $this->storeId(),
+            'status' => 'completed',
+        ]);
+        $this->assertSame('900.00', DB::table('customer_credit_limits')
+            ->where('customer_id', $owner['customer_id'])
+            ->orderByDesc('effective_from')
+            ->orderByDesc('id')
+            ->value('limit_amount'));
+    }
+
     public function test_reset_deletes_unused_profiles_created_by_migration_and_restores_editable_line(): void
     {
         $owner = $this->prepareConfirmedMigration();
@@ -494,6 +545,7 @@ class MigrationCompleteTest extends SeededTestCase
             'migration_id' => $migrationId,
             'customer_id' => null,
             'amount' => '325.00',
+            'credit_limit' => '0.00',
             'customer_no' => 'MIG-NEW-CUSTOMER',
             'ktp_no' => '1234567890123456',
             'name' => 'Debitur Baru Migrasi',

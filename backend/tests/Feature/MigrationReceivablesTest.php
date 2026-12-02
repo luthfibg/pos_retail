@@ -71,24 +71,27 @@ class MigrationReceivablesTest extends SeededTestCase
             ->assertJsonPath('data.0.id', $active);
 
         $this->postJson('/api/migration/receivable-lines', ['items' => [
-            ['customer_id' => $active, 'amount' => '125.50'],
-            ['customer_id' => $archived, 'amount' => '50.00'],
+            ['customer_id' => $active, 'amount' => '125.50', 'credit_limit' => '0'],
+            ['customer_id' => $archived, 'amount' => '50.00', 'credit_limit' => '0'],
         ]])->assertUnprocessable()->assertJsonValidationErrors(['items.1.customer_id']);
         $this->assertSame(0, DB::table('data_migration_receivable_lines')->count());
 
         $lineId = $this->postJson('/api/migration/receivable-lines', [
             'customer_id' => $active,
             'amount' => '125.50',
+            'credit_limit' => '0',
         ])->assertCreated()
             ->assertJsonPath('data.0.amount', '125.50')
+            ->assertJsonPath('data.0.credit_limit', '0.00')
             ->json('data.0.id');
         $this->postJson('/api/migration/receivables/confirm')
             ->assertOk()
             ->assertJsonPath('data.state', 'confirmed');
 
-        $this->patchJson("/api/migration/receivable-lines/{$lineId}", ['amount' => '200.00'])
+        $this->patchJson("/api/migration/receivable-lines/{$lineId}", ['amount' => '200.00', 'credit_limit' => '125.00'])
             ->assertOk()
-            ->assertJsonPath('data.amount', '200.00');
+            ->assertJsonPath('data.amount', '200.00')
+            ->assertJsonPath('data.credit_limit', '125.00');
         $this->getJson('/api/migration/status')
             ->assertOk()
             ->assertJsonPath('data.stages.3.state', 'draft');
@@ -106,8 +109,8 @@ class MigrationReceivablesTest extends SeededTestCase
         $active = $this->customer('REC-IMPORT-ACTIVE');
         $archived = $this->customer('REC-IMPORT-ARCHIVED', now()->toDateTimeString());
         $rows = [
-            ['line' => 2, ...$this->profile('REC-IMPORT-ACTIVE', '1001'), 'amount' => '10.25'],
-            ['line' => 8, ...$this->profile('REC-IMPORT-ARCHIVED', '1002'), 'amount' => '20.00'],
+            ['line' => 2, ...$this->profile('REC-IMPORT-ACTIVE', '1001'), 'amount' => '10.25', 'credit_limit' => '0'],
+            ['line' => 8, ...$this->profile('REC-IMPORT-ARCHIVED', '1002'), 'amount' => '20.00', 'credit_limit' => '0'],
         ];
 
         $this->postJson('/api/migration/receivable-lines/import-preview', ['rows' => $rows])
@@ -123,7 +126,7 @@ class MigrationReceivablesTest extends SeededTestCase
         $this->assertSame(0, DB::table('data_migration_receivable_lines')->count());
 
         $this->postJson('/api/migration/receivable-lines/import', ['rows' => [
-            ['line' => 2, ...$this->profile('REC-IMPORT-ACTIVE', '1001'), 'amount' => '10.25'],
+            ['line' => 2, ...$this->profile('REC-IMPORT-ACTIVE', '1001'), 'amount' => '10.25', 'credit_limit' => '0'],
         ]])->assertCreated()
             ->assertJsonPath('data.summary.line_count', 1)
             ->assertJsonPath('data.summary.total', '10.25');
@@ -135,7 +138,7 @@ class MigrationReceivablesTest extends SeededTestCase
         $migrationId = $this->startMigration();
         $profile = $this->profile('REC-MIGRATED-NEW', '2001');
         $line = $this->postJson('/api/migration/receivable-lines', [
-            'items' => [array_merge($profile, ['amount' => '275.50'])],
+            'items' => [array_merge($profile, ['amount' => '275.50', 'credit_limit' => '450.00'])],
         ])->assertCreated()
             ->assertJsonPath('data.0.customer_id', null)
             ->assertJsonPath('data.0.is_new_customer', true)
@@ -144,7 +147,7 @@ class MigrationReceivablesTest extends SeededTestCase
             ->json('data.0');
 
         $csvProfile = $this->profile('REC-MIGRATED-CSV', '2002');
-        $csvRows = [['line' => 2, ...$csvProfile, 'amount' => '75.00']];
+        $csvRows = [['line' => 2, ...$csvProfile, 'amount' => '75.00', 'credit_limit' => '0']];
         $this->postJson('/api/migration/receivable-lines/import-preview', ['rows' => $csvRows])
             ->assertOk()
             ->assertJsonPath('data.valid', true)
@@ -172,6 +175,7 @@ class MigrationReceivablesTest extends SeededTestCase
 
         $this->patchJson("/api/migration/receivable-lines/{$line['id']}", [
             'amount' => '300.00',
+            'credit_limit' => '450.00',
             'name' => 'Nama Debitur Diperbarui',
             ...array_diff_key($profile, ['name' => true]),
         ])->assertOk()
@@ -204,6 +208,10 @@ class MigrationReceivablesTest extends SeededTestCase
             'amount' => '300.00',
             'cutover_date' => '2026-01-15',
         ]);
+        $this->assertDatabaseHas('customer_credit_limits', [
+            'customer_id' => $customerId,
+            'limit_amount' => '450.00',
+        ]);
         $this->assertSame(2, $result['customer_count']);
         $this->assertSame('375.00', $result['total']);
     }
@@ -223,6 +231,7 @@ class MigrationReceivablesTest extends SeededTestCase
         $this->postJson('/api/migration/receivable-lines', [
             'customer_id' => $customer,
             'amount' => '500.00',
+            'credit_limit' => '0',
         ])->assertCreated();
         $this->getJson('/api/migration/status')
             ->assertOk()

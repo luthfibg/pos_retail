@@ -17,6 +17,7 @@ class UpdateMigrationReceivableLineRequest extends FormRequest
     {
         return [
             'amount' => ['required', 'numeric', 'gt:0', 'max:999999999999', 'decimal:0,2'],
+            'credit_limit' => ['required', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,2'],
             'customer_no' => ['sometimes', 'required', 'string', 'max:40', 'regex:/^[A-Za-z0-9._\-\/]+$/'],
             'ktp_no' => ['sometimes', 'required', 'digits:16'],
             'name' => ['sometimes', 'required', 'string', 'max:150'],

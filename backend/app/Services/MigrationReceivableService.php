@@ -17,6 +17,7 @@ class MigrationReceivableService
     public function __construct(
         private MigrationService $migration,
         private AuditLogger $audit,
+        private CustomerService $customers,
     ) {}
 
     /** @param array<string, mixed> $filters */
@@ -112,7 +113,10 @@ class MigrationReceivableService
                 ->first();
             abort_if($line === null, 404);
 
-            $updates = ['amount' => $this->normalizeAmount((string) $attributes['amount'])];
+            $updates = [
+                'amount' => $this->normalizeAmount((string) $attributes['amount']),
+                'credit_limit' => $this->normalizeCreditLimit((string) $attributes['credit_limit']),
+            ];
             if ($line->customer_id === null) {
                 $profile = array_intersect_key($attributes, array_flip($this->profileFields()));
                 if ($profile !== []) {
@@ -240,7 +244,7 @@ class MigrationReceivableService
         });
     }
 
-    /** @return array{line_count: int, customer_count: int, total: string, cutover_date: string} */
+    /** @return array{line_count: int, customer_count: int, total: string, cutover_date: string, credit_limits: list<array{customer_id: int, previous_record_id: int|null, migration_record_id: int, migration_limit: string}>} */
     public function postReceivables(User $actor, int $storeId, int $migrationId, string $cutoverDate): array
     {
         $migration = DB::table('data_migrations')
@@ -277,6 +281,7 @@ class MigrationReceivableService
 
         $total = 0;
         $createdCustomers = [];
+        $creditLimits = [];
         foreach ($lines as $line) {
             $amount = Decimal::money((string) $line->amount);
             if ($amount <= 0) {
@@ -307,6 +312,34 @@ class MigrationReceivableService
                 'cutover_date' => $cutoverDate,
                 'created_at' => now(),
             ]);
+
+            $previousLimit = DB::table('customer_credit_limits')
+                ->where('customer_id', $customerId)
+                ->orderByDesc('effective_from')
+                ->orderByDesc('id')
+                ->first(['id']);
+            $this->customers->setLimit(
+                $actor,
+                $storeId,
+                $customerId,
+                (string) $line->credit_limit,
+                'Batas kredit awal migrasi',
+                false,
+            );
+            $migrationLimit = DB::table('customer_credit_limits')
+                ->where('customer_id', $customerId)
+                ->orderByDesc('effective_from')
+                ->orderByDesc('id')
+                ->first(['id', 'limit_amount']);
+            if ($migrationLimit === null) {
+                throw new LogicException('Customer credit limit disappeared while posting migration.');
+            }
+            $creditLimits[] = [
+                'customer_id' => $customerId,
+                'previous_record_id' => $previousLimit === null ? null : (int) $previousLimit->id,
+                'migration_record_id' => (int) $migrationLimit->id,
+                'migration_limit' => Decimal::moneyString(Decimal::money((string) $migrationLimit->limit_amount)),
+            ];
         }
 
         return [
@@ -314,6 +347,7 @@ class MigrationReceivableService
             'customer_count' => $lines->count(),
             'total' => Decimal::moneyString($total),
             'cutover_date' => $cutoverDate,
+            'credit_limits' => $creditLimits,
         ];
     }
 
@@ -399,11 +433,19 @@ class MigrationReceivableService
 
                 continue;
             }
+            try {
+                $creditLimit = $this->normalizeCreditLimit((string) ($item['credit_limit'] ?? ''));
+            } catch (\InvalidArgumentException) {
+                $this->addError($errors, "items.{$index}.credit_limit", 'Batas kredit wajib diisi, tidak boleh negatif, dan maksimal dua desimal.', $line);
+
+                continue;
+            }
 
             $normalized[] = [
                 'customer_id' => $customerId,
                 'profile' => $profile,
                 'amount' => $money,
+                'credit_limit' => $creditLimit,
                 '_index' => (int) ($item['_index'] ?? $index),
                 'line' => $line,
                 'customer' => $customer,
@@ -497,11 +539,19 @@ class MigrationReceivableService
 
                 continue;
             }
+            try {
+                $creditLimit = $this->normalizeCreditLimit((string) ($row['credit_limit'] ?? ''));
+            } catch (\InvalidArgumentException) {
+                $this->addError($errors, "rows.{$index}.credit_limit", 'Batas kredit wajib diisi, tidak boleh negatif, dan maksimal dua desimal.', $line);
+
+                continue;
+            }
 
             $items[] = [
                 'customer_id' => $customer === null ? null : (int) $customer->id,
                 'profile' => $customer === null ? $profile : null,
                 'amount' => $amount,
+                'credit_limit' => $creditLimit,
                 '_index' => $index,
                 'line' => $line,
                 'customer' => $customer,
@@ -557,6 +607,7 @@ class MigrationReceivableService
                 'is_new_customer' => $customer === null,
                 'profile' => array_intersect_key($row, array_flip($this->profileFields())),
                 'amount' => (string) $row['amount'],
+                'credit_limit' => (string) $row['credit_limit'],
                 'errors' => $errorsByIndex[$index] ?? [],
             ];
         }
@@ -731,6 +782,7 @@ class MigrationReceivableService
                 lines.id,
                 lines.customer_id,
                 lines.amount,
+                lines.credit_limit,
                 lines.created_at,
                 COALESCE(customers.customer_no, lines.customer_no) as customer_no,
                 COALESCE(customers.ktp_no, lines.ktp_no) as ktp_no,
@@ -773,6 +825,7 @@ class MigrationReceivableService
             'supervisor_name' => $line->supervisor_name,
             'supervisor_phone' => $line->supervisor_phone,
             'amount' => Decimal::moneyString(Decimal::money((string) $line->amount)),
+            'credit_limit' => Decimal::moneyString(Decimal::money((string) $line->credit_limit)),
             'created_at' => $line->created_at,
         ];
     }
@@ -789,6 +842,7 @@ class MigrationReceivableService
                 'customer_id' => $item['customer_id'],
             ], $item['profile'] ?? [], [
                 'amount' => $item['amount'],
+                'credit_limit' => $item['credit_limit'],
                 'created_at' => now(),
             ]));
         }
@@ -857,6 +911,20 @@ class MigrationReceivableService
         $units = Decimal::money($amount);
         if ($units <= 0 || $units > Decimal::money('999999999999')) {
             throw new \InvalidArgumentException('Receivable amount is outside the allowed range.');
+        }
+
+        return Decimal::moneyString($units);
+    }
+
+    private function normalizeCreditLimit(string $amount): string
+    {
+        if (! preg_match('/^\d+(?:\.\d{1,2})?$/', $amount)) {
+            throw new \InvalidArgumentException('Invalid credit limit.');
+        }
+
+        $units = Decimal::money($amount);
+        if ($units < 0 || $units > Decimal::money('999999999999')) {
+            throw new \InvalidArgumentException('Credit limit is outside the allowed range.');
         }
 
         return Decimal::moneyString($units);
