@@ -135,6 +135,70 @@ class MigrationCatalogService
         });
     }
 
+    /** @param list<array<string, mixed>> $suppliers
+     * @return array{imported_count: int}
+     */
+    public function importSuppliers(User $actor, int $storeId, array $suppliers): array
+    {
+        return DB::transaction(function () use ($actor, $storeId, $suppliers): array {
+            $migration = $this->lockInProgressMigration($storeId);
+            $firstDraftId = null;
+
+            foreach ($suppliers as $supplier) {
+                $code = strtoupper(trim((string) $supplier['code']));
+                $name = trim((string) $supplier['name']);
+                $this->assertSupplierCodeAvailable($storeId, (int) $migration->id, $code, null, null);
+                $draftId = (int) DB::table('data_migration_suppliers')->insertGetId([
+                    'migration_id' => (int) $migration->id,
+                    'code' => $code,
+                    'name' => $name,
+                    'contact_name' => $this->nullableText($supplier['contact_name'] ?? null),
+                    'phone' => $this->nullableText($supplier['phone'] ?? null),
+                    'address' => $this->nullableText($supplier['address'] ?? null),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                $firstDraftId ??= $draftId;
+            }
+
+            if ($firstDraftId === null) {
+                throw new LogicException('No supplier drafts were provided for import.');
+            }
+            $this->resetConfirmation($actor, $migration, 'supplier_import', $firstDraftId, \count($suppliers));
+
+            return ['imported_count' => \count($suppliers)];
+        });
+    }
+
+    /** @param list<array<string, mixed>> $categories
+     * @return array{imported_count: int}
+     */
+    public function importCategories(User $actor, int $storeId, array $categories): array
+    {
+        return DB::transaction(function () use ($actor, $storeId, $categories): array {
+            $migration = $this->lockInProgressMigration($storeId);
+            $firstDraftId = null;
+
+            foreach ($categories as $category) {
+                $name = trim((string) $category['name']);
+                $this->assertCategoryNameAvailable($storeId, (int) $migration->id, $name, null, null);
+                $draftId = (int) DB::table('data_migration_categories')->insertGetId([
+                    'migration_id' => (int) $migration->id,
+                    'name' => $name,
+                    'created_at' => now(),
+                ]);
+                $firstDraftId ??= $draftId;
+            }
+
+            if ($firstDraftId === null) {
+                throw new LogicException('No category drafts were provided for import.');
+            }
+            $this->resetConfirmation($actor, $migration, 'category_import', $firstDraftId, \count($categories));
+
+            return ['imported_count' => \count($categories)];
+        });
+    }
+
     public function deleteSupplier(User $actor, int $storeId, int $draftId): void
     {
         DB::transaction(function () use ($actor, $storeId, $draftId): void {
@@ -354,18 +418,29 @@ class MigrationCatalogService
         return $text === '' ? null : $text;
     }
 
-    private function resetConfirmation(User $actor, object $migration, string $operation, int $draftId): void
+    private function resetConfirmation(
+        User $actor,
+        object $migration,
+        string $operation,
+        int $draftId,
+        ?int $draftCount = null,
+    ): void
     {
         DB::table('data_migrations')->where('id', $migration->id)->update([
             'catalog_confirmed_at' => null,
             'stock_confirmed_at' => null,
         ]);
+        /** @var array<string, mixed> $after */
+        $after = ['stage' => 'catalog', 'state' => 'draft', 'operation' => $operation, 'draft_id' => $draftId];
+        if ($draftCount !== null) {
+            $after['draft_count'] = $draftCount;
+        }
         $this->audit->log(
             'migration.stage_save',
             'data_migration',
             (int) $migration->id,
             before: ['stage' => 'catalog', 'state' => $migration->catalog_confirmed_at === null ? 'draft' : 'confirmed'],
-            after: ['stage' => 'catalog', 'state' => 'draft', 'operation' => $operation, 'draft_id' => $draftId],
+            after: $after,
             actorId: (int) $actor->getKey(),
             storeId: (int) $migration->store_id,
         );

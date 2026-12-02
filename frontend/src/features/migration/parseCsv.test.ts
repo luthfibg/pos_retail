@@ -1,9 +1,62 @@
 import { describe, expect, it } from 'vitest';
 import {
   migrationProductDraftCsvHeader,
+  parseMigrationCatalogCategoryCsv,
+  parseMigrationCatalogSupplierCsv,
   parseMigrationProductDraftCsv,
   parseMigrationReceivableCsv,
 } from './parseCsv';
+
+describe('migration catalog CSV parsers', () => {
+  it('parses supplier fields, optional blanks, and quoted delimiters', () => {
+    const result = parseMigrationCatalogSupplierCsv(
+      '\uFEFFcode;name;contact_name;phone;address\r\nSUP-1;"Supplier; Satu";Kontak;08123456789;Alamat\r\nSUP-2;Supplier Dua;;;',
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(result.suppliers).toEqual([
+      {
+        line: 2,
+        code: 'SUP-1',
+        name: 'Supplier; Satu',
+        contact_name: 'Kontak',
+        phone: '08123456789',
+        address: 'Alamat',
+      },
+      {
+        line: 3,
+        code: 'SUP-2',
+        name: 'Supplier Dua',
+        contact_name: null,
+        phone: null,
+        address: null,
+      },
+    ]);
+  });
+
+  it('rejects duplicate supplier codes and category names within the file', () => {
+    const suppliers = parseMigrationCatalogSupplierCsv(
+      'code;name;contact_name;phone;address\nSUP-1;Supplier Satu;;;\nsup-1;Supplier Duplikat;;;',
+    );
+    const categories = parseMigrationCatalogCategoryCsv('name\nMakanan\nmakanan');
+
+    expect(suppliers.errors).toContainEqual({
+      line: 3,
+      field: 'code',
+      message: 'Kode supplier duplikat dalam berkas.',
+    });
+    expect(categories.errors).toContainEqual({
+      line: 3,
+      field: 'name',
+      message: 'Nama kategori duplikat dalam berkas.',
+    });
+  });
+
+  it('requires the complete template columns for each catalog CSV', () => {
+    expect(parseMigrationCatalogSupplierCsv('code;name').errors[0]?.field).toBe('header');
+    expect(parseMigrationCatalogCategoryCsv('category').errors[0]?.field).toBe('header');
+  });
+});
 
 describe('parseMigrationProductDraftCsv', () => {
   const header = migrationProductDraftCsvHeader;

@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Http\Requests\ConfirmMigrationReceivablesRequest;
 use App\Http\Requests\ConfirmMigrationStockRequest;
 use App\Http\Requests\DeleteMigrationReceivableLinesRequest;
+use App\Http\Requests\ImportMigrationCatalogCategoriesRequest;
+use App\Http\Requests\ImportMigrationCatalogSuppliersRequest;
 use App\Http\Requests\ImportMigrationReceivablesRequest;
 use App\Http\Requests\ImportMigrationProductDraftsRequest;
 use App\Http\Requests\MigrationOwnerAuthorizationRequest;
@@ -131,6 +133,17 @@ class MigrationController extends Controller
         )], 201);
     }
 
+    public function importCatalogSuppliers(ImportMigrationCatalogSuppliersRequest $request): JsonResponse
+    {
+        $user = $request->user();
+
+        return response()->json(['data' => $this->catalog->importSuppliers(
+            $user,
+            $this->stores->requireIdFor($user),
+            $request->validated('suppliers'),
+        )], 201);
+    }
+
     public function updateCatalogSupplier(StoreMigrationSupplierDraftRequest $request, int $draft): JsonResponse
     {
         return response()->json(['data' => $this->catalog->saveSupplier(
@@ -154,6 +167,17 @@ class MigrationController extends Controller
             $request->user(),
             $this->stores->requireIdFor($request->user()),
             $request->validated(),
+        )], 201);
+    }
+
+    public function importCatalogCategories(ImportMigrationCatalogCategoriesRequest $request): JsonResponse
+    {
+        $user = $request->user();
+
+        return response()->json(['data' => $this->catalog->importCategories(
+            $user,
+            $this->stores->requireIdFor($user),
+            $request->validated('categories'),
         )], 201);
     }
 

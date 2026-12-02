@@ -16,9 +16,11 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::middleware('can:migration.manage')->group(function () {
         Route::get('migration/catalog', [MigrationController::class, 'catalogDrafts']);
+        Route::post('migration/catalog/suppliers/import', [MigrationController::class, 'importCatalogSuppliers']);
         Route::post('migration/catalog/suppliers', [MigrationController::class, 'storeCatalogSupplier']);
         Route::patch('migration/catalog/suppliers/{draft}', [MigrationController::class, 'updateCatalogSupplier'])->whereNumber('draft');
         Route::delete('migration/catalog/suppliers/{draft}', [MigrationController::class, 'deleteCatalogSupplier'])->whereNumber('draft');
+        Route::post('migration/catalog/categories/import', [MigrationController::class, 'importCatalogCategories']);
         Route::post('migration/catalog/categories', [MigrationController::class, 'storeCatalogCategory']);
         Route::patch('migration/catalog/categories/{draft}', [MigrationController::class, 'updateCatalogCategory'])->whereNumber('draft');
         Route::delete('migration/catalog/categories/{draft}', [MigrationController::class, 'deleteCatalogCategory'])->whereNumber('draft');

@@ -13,6 +13,30 @@ export interface ParsedMigrationProductDraftCsv {
   errors: CsvParseError[];
 }
 
+export interface MigrationCatalogSupplierCsvRow {
+  line: number;
+  code: string;
+  name: string;
+  contact_name: string | null;
+  phone: string | null;
+  address: string | null;
+}
+
+export interface MigrationCatalogCategoryCsvRow {
+  line: number;
+  name: string;
+}
+
+export interface ParsedMigrationCatalogSupplierCsv {
+  suppliers: MigrationCatalogSupplierCsvRow[];
+  errors: CsvParseError[];
+}
+
+export interface ParsedMigrationCatalogCategoryCsv {
+  categories: MigrationCatalogCategoryCsvRow[];
+  errors: CsvParseError[];
+}
+
 export const migrationProductDraftCsvHeaders = [
   'sku', 'barcode', 'name', 'unit_name', 'track_expiry', 'sell_price', 'product_unit_cost',
   'min_stock', 'critical_stock', 'restock_quantity', 'category_name', 'supplier_codes',
@@ -121,6 +145,126 @@ function validDate(value: string): boolean {
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function parseCatalogTable(source: string, requiredHeaders: readonly string[]) {
+  const text = source.replace(/^\uFEFF/, '');
+  const parsed = parseRecords(text, chooseDelimiter(text));
+  const errors: CsvParseError[] = [];
+
+  if (parsed.error) errors.push(parsed.error);
+  if (parsed.records.length === 0) {
+    errors.push({ line: 1, field: 'header', message: 'Berkas CSV kosong.' });
+    return { dataRecords: [], errors, indexes: new Map<string, number>() };
+  }
+
+  const [headerRecord, ...dataRecords] = parsed.records;
+  if (!headerRecord) {
+    return {
+      dataRecords: [],
+      errors: [{ line: 1, field: 'header', message: 'Berkas CSV kosong.' }],
+      indexes: new Map<string, number>(),
+    };
+  }
+  const headers = headerRecord.cells.map((cell) => cell.trim().toLowerCase());
+  if (new Set(headers).size !== headers.length) {
+    errors.push({ line: headerRecord.line, field: 'header', message: 'Nama kolom tidak boleh berulang.' });
+  }
+  if (headers.length !== requiredHeaders.length || requiredHeaders.some((header) => !headers.includes(header))) {
+    errors.push({
+      line: headerRecord.line,
+      field: 'header',
+      message: `Templat harus memiliki kolom: ${requiredHeaders.join('; ')}.`,
+    });
+  }
+
+  return {
+    dataRecords,
+    errors,
+    indexes: new Map(requiredHeaders.map((header) => [header, headers.indexOf(header)])),
+  };
+}
+
+export function parseMigrationCatalogSupplierCsv(source: string): ParsedMigrationCatalogSupplierCsv {
+  const requiredHeaders = ['code', 'name', 'contact_name', 'phone', 'address'] as const;
+  const { dataRecords, errors, indexes } = parseCatalogTable(source, requiredHeaders);
+  const suppliers: MigrationCatalogSupplierCsvRow[] = [];
+  const seenCodes = new Set<string>();
+
+  for (const [dataIndex, record] of dataRecords.entries()) {
+    if (dataIndex >= 2000) {
+      errors.push({ line: record.line, field: 'csv', message: 'Maksimal 2.000 baris data per impor.' });
+      break;
+    }
+
+    const values = Object.fromEntries(requiredHeaders.map((field) => [
+      field,
+      (record.cells[indexes.get(field) ?? -1] ?? '').trim(),
+    ])) as Record<typeof requiredHeaders[number], string>;
+    let invalid = false;
+    const addError = (field: string, message: string) => {
+      errors.push({ line: record.line, field, message });
+      invalid = true;
+    };
+
+    if (record.cells.length !== requiredHeaders.length) addError('csv', 'Jumlah kolom tidak sesuai dengan header.');
+    if (!/^[A-Za-z0-9._-]{1,30}$/.test(values.code)) addError('code', 'Kode supplier wajib diisi (maksimal 30 karakter; gunakan huruf, angka, titik, garis bawah, atau tanda hubung).');
+    if (!values.name || values.name.length > 150) addError('name', 'Nama supplier wajib diisi (maksimal 150 karakter).');
+    if (values.contact_name.length > 120) addError('contact_name', 'Nama kontak maksimal 120 karakter.');
+    if (values.phone.length > 40) addError('phone', 'Telepon maksimal 40 karakter.');
+    if (values.address.length > 255) addError('address', 'Alamat maksimal 255 karakter.');
+
+    const codeKey = values.code.toUpperCase();
+    if (codeKey && seenCodes.has(codeKey)) addError('code', 'Kode supplier duplikat dalam berkas.');
+    if (codeKey) seenCodes.add(codeKey);
+    if (invalid) continue;
+
+    suppliers.push({
+      line: record.line,
+      code: codeKey,
+      name: values.name,
+      contact_name: values.contact_name || null,
+      phone: values.phone || null,
+      address: values.address || null,
+    });
+  }
+
+  return { suppliers, errors };
+}
+
+export function parseMigrationCatalogCategoryCsv(source: string): ParsedMigrationCatalogCategoryCsv {
+  const requiredHeaders = ['name'] as const;
+  const { dataRecords, errors, indexes } = parseCatalogTable(source, requiredHeaders);
+  const categories: MigrationCatalogCategoryCsvRow[] = [];
+  const seenNames = new Set<string>();
+
+  for (const [dataIndex, record] of dataRecords.entries()) {
+    if (dataIndex >= 2000) {
+      errors.push({ line: record.line, field: 'csv', message: 'Maksimal 2.000 baris data per impor.' });
+      break;
+    }
+
+    const name = (record.cells[indexes.get('name') ?? -1] ?? '').trim();
+    let invalid = false;
+    if (record.cells.length !== requiredHeaders.length) {
+      errors.push({ line: record.line, field: 'csv', message: 'Jumlah kolom tidak sesuai dengan header.' });
+      invalid = true;
+    }
+    if (!name || name.length > 120) {
+      errors.push({ line: record.line, field: 'name', message: 'Nama kategori wajib diisi (maksimal 120 karakter).' });
+      invalid = true;
+    }
+
+    const nameKey = name.toLowerCase();
+    if (nameKey && seenNames.has(nameKey)) {
+      errors.push({ line: record.line, field: 'name', message: 'Nama kategori duplikat dalam berkas.' });
+      invalid = true;
+    }
+    if (nameKey) seenNames.add(nameKey);
+    if (!invalid) categories.push({ line: record.line, name });
+  }
+
+  return { categories, errors };
 }
 
 export function parseMigrationProductDraftCsv(source: string): ParsedMigrationProductDraftCsv {

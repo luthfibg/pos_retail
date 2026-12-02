@@ -85,12 +85,22 @@ export const migrationApi = {
       method: id ? 'PATCH' : 'POST',
       body: input,
     }).then((r) => r.data),
+  importCatalogSuppliers: (suppliers: Array<Omit<MigrationCatalogDraftSupplier, 'id'>>) =>
+    api<{ data: { imported_count: number } }>('/migration/catalog/suppliers/import', {
+      method: 'POST',
+      body: { suppliers },
+    }).then((r) => r.data),
   deleteCatalogSupplier: (id: number) =>
     api<{ data: { deleted: boolean } }>(`/migration/catalog/suppliers/${id}`, { method: 'DELETE' }).then((r) => r.data),
   saveCatalogCategory: (input: Omit<MigrationCatalogDraftCategory, 'id'>, id?: number) =>
     api<{ data: MigrationCatalogDraftCategory }>(id ? `/migration/catalog/categories/${id}` : '/migration/catalog/categories', {
       method: id ? 'PATCH' : 'POST',
       body: input,
+    }).then((r) => r.data),
+  importCatalogCategories: (categories: Array<Omit<MigrationCatalogDraftCategory, 'id'>>) =>
+    api<{ data: { imported_count: number } }>('/migration/catalog/categories/import', {
+      method: 'POST',
+      body: { categories },
     }).then((r) => r.data),
   deleteCatalogCategory: (id: number) =>
     api<{ data: { deleted: boolean } }>(`/migration/catalog/categories/${id}`, { method: 'DELETE' }).then((r) => r.data),

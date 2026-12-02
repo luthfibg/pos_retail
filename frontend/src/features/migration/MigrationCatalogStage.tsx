@@ -1,10 +1,16 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Field, inputCls } from '@/components/ui/Field';
 import { migrationApi } from '@/lib/api/endpoints';
 import type { MigrationCatalogDraftCategory, MigrationCatalogDraftSupplier } from '@/lib/api/types';
 import { useMigrationContext } from './MigrationLayout';
+import {
+  parseMigrationCatalogCategoryCsv,
+  parseMigrationCatalogSupplierCsv,
+  type MigrationCatalogCategoryCsvRow,
+  type MigrationCatalogSupplierCsvRow,
+} from './parseCsv';
 
 type SupplierForm = Omit<MigrationCatalogDraftSupplier, 'id'>;
 
@@ -25,6 +31,16 @@ export function MigrationCatalogStage() {
   const [categoryName, setCategoryName] = useState('');
   const [categoryId, setCategoryId] = useState<number | undefined>();
   const [editing, setEditing] = useState(false);
+  const [supplierCsvRows, setSupplierCsvRows] = useState<MigrationCatalogSupplierCsvRow[]>([]);
+  const [supplierCsvErrors, setSupplierCsvErrors] = useState<string[]>([]);
+  const [supplierCsvFileName, setSupplierCsvFileName] = useState('');
+  const [supplierImportNotice, setSupplierImportNotice] = useState('');
+  const [categoryCsvRows, setCategoryCsvRows] = useState<MigrationCatalogCategoryCsvRow[]>([]);
+  const [categoryCsvErrors, setCategoryCsvErrors] = useState<string[]>([]);
+  const [categoryCsvFileName, setCategoryCsvFileName] = useState('');
+  const [categoryImportNotice, setCategoryImportNotice] = useState('');
+  const supplierCsvInputRef = useRef<HTMLInputElement>(null);
+  const categoryCsvInputRef = useRef<HTMLInputElement>(null);
   const draftsQuery = useQuery({
     queryKey: ['migration', 'catalog'],
     queryFn: migrationApi.catalogDrafts,
@@ -56,6 +72,24 @@ export function MigrationCatalogStage() {
       await refresh();
     },
   });
+  const importSuppliers = useMutation({
+    mutationFn: migrationApi.importCatalogSuppliers,
+    onSuccess: async ({ imported_count }) => {
+      setSupplierCsvRows([]);
+      setSupplierCsvFileName('');
+      setSupplierImportNotice(`${imported_count} supplier berhasil diimpor.`);
+      await refresh();
+    },
+  });
+  const importCategories = useMutation({
+    mutationFn: migrationApi.importCatalogCategories,
+    onSuccess: async ({ imported_count }) => {
+      setCategoryCsvRows([]);
+      setCategoryCsvFileName('');
+      setCategoryImportNotice(`${imported_count} kategori berhasil diimpor.`);
+      await refresh();
+    },
+  });
   const deleteCategory = useMutation({
     mutationFn: migrationApi.deleteCatalogCategory,
     onSuccess: refresh,
@@ -74,7 +108,7 @@ export function MigrationCatalogStage() {
   const suppliers = draftsQuery.data?.suppliers ?? [];
   const categories = draftsQuery.data?.categories ?? [];
   const busy = saveSupplier.isPending || deleteSupplier.isPending || saveCategory.isPending
-    || deleteCategory.isPending || confirm.isPending;
+    || deleteCategory.isPending || importSuppliers.isPending || importCategories.isPending || confirm.isPending;
 
   if (status.status === 'not_started') {
     return (
@@ -96,6 +130,52 @@ export function MigrationCatalogStage() {
   function submitCategory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     saveCategory.mutate();
+  }
+
+  async function selectSupplierCsv(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setSupplierCsvFileName(file.name);
+    setSupplierCsvRows([]);
+    setSupplierCsvErrors([]);
+    setSupplierImportNotice('');
+    importSuppliers.reset();
+    try {
+      const parsed = parseMigrationCatalogSupplierCsv(await file.text());
+      setSupplierCsvRows(parsed.suppliers);
+      if (parsed.errors.length > 0) {
+        setSupplierCsvErrors(parsed.errors.map((error) => `Baris ${error.line}: ${error.message}`));
+      } else if (parsed.suppliers.length === 0) {
+        setSupplierCsvErrors(['CSV tidak memiliki supplier untuk diimpor.']);
+      }
+    } catch {
+      setSupplierCsvErrors(['Berkas CSV supplier tidak dapat dibaca.']);
+    } finally {
+      event.target.value = '';
+    }
+  }
+
+  async function selectCategoryCsv(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setCategoryCsvFileName(file.name);
+    setCategoryCsvRows([]);
+    setCategoryCsvErrors([]);
+    setCategoryImportNotice('');
+    importCategories.reset();
+    try {
+      const parsed = parseMigrationCatalogCategoryCsv(await file.text());
+      setCategoryCsvRows(parsed.categories);
+      if (parsed.errors.length > 0) {
+        setCategoryCsvErrors(parsed.errors.map((error) => `Baris ${error.line}: ${error.message}`));
+      } else if (parsed.categories.length === 0) {
+        setCategoryCsvErrors(['CSV tidak memiliki kategori untuk diimpor.']);
+      }
+    } catch {
+      setCategoryCsvErrors(['Berkas CSV kategori tidak dapat dibaca.']);
+    } finally {
+      event.target.value = '';
+    }
   }
 
   function editSupplier(value: MigrationCatalogDraftSupplier) {
@@ -137,7 +217,10 @@ export function MigrationCatalogStage() {
           <button type="button" onClick={() => setEditing(true)} className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50">Ubah</button>
         )}
       </div>
-      <ErrorNotice error={draftsQuery.error ?? saveSupplier.error ?? deleteSupplier.error ?? saveCategory.error ?? deleteCategory.error ?? confirm.error} />
+      <ErrorNotice error={
+        draftsQuery.error ?? saveSupplier.error ?? deleteSupplier.error ?? saveCategory.error
+          ?? deleteCategory.error ?? importSuppliers.error ?? importCategories.error ?? confirm.error
+      } />
       <p className="text-sm text-slate-600">Supplier dan kategori boleh dikosongkan. Data di sini hanya menjadi draft sampai migrasi diselesaikan.</p>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -168,13 +251,54 @@ export function MigrationCatalogStage() {
               </div>
             </form>
           )}
-          <a
-            href={`data:text/csv;charset=utf-8,%EF%BB%BF${encodeURIComponent('code;name;contact_name;phone;address\r\n')}`}
-            download="templat-supplier-migrasi.csv"
-            className="inline-block text-sm text-slate-700 underline"
-          >
-            Unduh templat CSV supplier
-          </a>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={`data:text/csv;charset=utf-8,%EF%BB%BF${encodeURIComponent('code;name;contact_name;phone;address\r\n')}`}
+              download="templat-supplier-migrasi.csv"
+              className="text-sm text-slate-700 underline"
+            >
+              Unduh templat CSV supplier
+            </a>
+            <button
+              type="button"
+              disabled={locked || busy || supplierId !== undefined}
+              onClick={() => supplierCsvInputRef.current?.click()}
+              className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Pilih CSV supplier
+            </button>
+            <input ref={supplierCsvInputRef} type="file" accept=".csv,text/csv" className="sr-only" disabled={locked || busy || supplierId !== undefined} onChange={selectSupplierCsv} />
+            {supplierCsvFileName && <span className="text-sm text-slate-500">{supplierCsvFileName}</span>}
+          </div>
+          {supplierCsvErrors.length > 0 && <p role="alert" className="whitespace-pre-line text-sm text-red-700">{supplierCsvErrors.join('\n')}</p>}
+          {supplierImportNotice && <p role="status" className="text-sm text-emerald-700">{supplierImportNotice}</p>}
+          {supplierCsvRows.length > 0 && supplierCsvErrors.length === 0 && (
+            <div className="space-y-2">
+              <p className="text-sm">{supplierCsvRows.length} supplier siap diimpor.</p>
+              <div className="max-h-48 overflow-auto rounded border border-slate-200">
+                <table className="w-full min-w-[44rem] text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-100"><tr><th className="px-2 py-1">Baris</th><th className="px-2 py-1">Kode</th><th className="px-2 py-1">Nama</th><th className="px-2 py-1">Kontak</th><th className="px-2 py-1">Telepon</th><th className="px-2 py-1">Alamat</th></tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {supplierCsvRows.map((row) => <tr key={row.line}><td className="px-2 py-1">{row.line}</td><td className="px-2 py-1 font-mono">{row.code}</td><td className="px-2 py-1">{row.name}</td><td className="px-2 py-1">{row.contact_name ?? '—'}</td><td className="px-2 py-1">{row.phone ?? '—'}</td><td className="px-2 py-1">{row.address ?? '—'}</td></tr>)}
+                  </tbody>
+                </table>
+              </div>
+              <button
+                type="button"
+                disabled={locked || busy || supplierId !== undefined}
+                onClick={() => importSuppliers.mutate(supplierCsvRows.map((row) => ({
+                  code: row.code,
+                  name: row.name,
+                  contact_name: row.contact_name,
+                  phone: row.phone,
+                  address: row.address,
+                })))}
+                className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+              >
+                {importSuppliers.isPending ? 'Mengimpor…' : 'Impor supplier'}
+              </button>
+            </div>
+          )}
           {suppliers.length === 0 ? <p className="text-sm text-slate-500">Belum ada supplier draft.</p> : (
             <ul className="divide-y divide-slate-100">
               {suppliers.map((item) => (
@@ -198,13 +322,48 @@ export function MigrationCatalogStage() {
               {categoryId && <button type="button" onClick={() => { setCategoryName(''); setCategoryId(undefined); }} className="rounded-md border border-slate-300 px-3 py-2 text-sm">Batal</button>}
             </form>
           )}
-          <a
-            href={`data:text/csv;charset=utf-8,%EF%BB%BF${encodeURIComponent('name\r\n')}`}
-            download="templat-kategori-migrasi.csv"
-            className="inline-block text-sm text-slate-700 underline"
-          >
-            Unduh templat CSV kategori
-          </a>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={`data:text/csv;charset=utf-8,%EF%BB%BF${encodeURIComponent('name\r\n')}`}
+              download="templat-kategori-migrasi.csv"
+              className="text-sm text-slate-700 underline"
+            >
+              Unduh templat CSV kategori
+            </a>
+            <button
+              type="button"
+              disabled={locked || busy || categoryId !== undefined}
+              onClick={() => categoryCsvInputRef.current?.click()}
+              className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Pilih CSV kategori
+            </button>
+            <input ref={categoryCsvInputRef} type="file" accept=".csv,text/csv" className="sr-only" disabled={locked || busy || categoryId !== undefined} onChange={selectCategoryCsv} />
+            {categoryCsvFileName && <span className="text-sm text-slate-500">{categoryCsvFileName}</span>}
+          </div>
+          {categoryCsvErrors.length > 0 && <p role="alert" className="whitespace-pre-line text-sm text-red-700">{categoryCsvErrors.join('\n')}</p>}
+          {categoryImportNotice && <p role="status" className="text-sm text-emerald-700">{categoryImportNotice}</p>}
+          {categoryCsvRows.length > 0 && categoryCsvErrors.length === 0 && (
+            <div className="space-y-2">
+              <p className="text-sm">{categoryCsvRows.length} kategori siap diimpor.</p>
+              <div className="max-h-48 overflow-auto rounded border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-100"><tr><th className="px-2 py-1">Baris</th><th className="px-2 py-1">Nama kategori</th></tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {categoryCsvRows.map((row) => <tr key={row.line}><td className="px-2 py-1">{row.line}</td><td className="px-2 py-1">{row.name}</td></tr>)}
+                  </tbody>
+                </table>
+              </div>
+              <button
+                type="button"
+                disabled={locked || busy || categoryId !== undefined}
+                onClick={() => importCategories.mutate(categoryCsvRows.map((row) => ({ name: row.name })))}
+                className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-60"
+              >
+                {importCategories.isPending ? 'Mengimpor…' : 'Impor kategori'}
+              </button>
+            </div>
+          )}
           {categories.length === 0 ? <p className="text-sm text-slate-500">Belum ada kategori draft.</p> : (
             <ul className="divide-y divide-slate-100">
               {categories.map((item) => (

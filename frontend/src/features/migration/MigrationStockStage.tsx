@@ -106,11 +106,9 @@ export function MigrationStockStage() {
           importDisabledReason={
             readOnly
               ? 'Migrasi sudah selesai; data hanya dapat dilihat.'
-              : !catalogConfirmed
-                ? 'Konfirmasi tahap Supplier & Kategori terlebih dahulu (boleh dikosongkan) untuk mengaktifkan impor.'
-                : locked
-                  ? 'Klik Ubah pada tahap ini untuk mengaktifkan impor.'
-                  : undefined
+              : locked
+                ? 'Klik Ubah pada tahap ini untuk mengaktifkan impor.'
+                : undefined
           }
         />
         {!catalogConfirmed && !locked && (
