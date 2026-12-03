@@ -157,7 +157,7 @@ Artisan::command('platform:operator-credentials-reset', function () {
     return 0;
 })->purpose('Pulihkan username dan password operator platform secara interaktif');
 
-Artisan::command('platform:operator-login {--no-browser : Siapkan tiket tanpa membuka browser (untuk otomasi/test)}', function () {
+Artisan::command('platform:operator-login {--no-browser : Siapkan tiket tanpa membuka browser (untuk otomasi/test)} {--print-url : Cetak tautan login ke terminal (untuk server tanpa browser/SSH)}', function () {
     $username = $this->ask('Username operator');
     $password = $this->secret('Password operator', false);
 
@@ -207,6 +207,13 @@ Artisan::command('platform:operator-login {--no-browser : Siapkan tiket tanpa me
     ]);
 
     $loginUrl = $uiUrl.'/platform/cli-login#ticket='.rawurlencode($ticket).'&fingerprint='.$ticketFingerprint;
+    if ($this->option('print-url')) {
+        $this->info('Tiket login satu kali (berlaku 5 menit). Buka tautan ini di browser Anda dan jangan dibagikan:');
+        $this->line($loginUrl);
+
+        return 0;
+    }
+
     if ($this->option('no-browser')) {
         $this->info('Tiket login satu kali telah disiapkan (berlaku 5 menit); mode --no-browser aktif.');
 

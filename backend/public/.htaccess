@@ -18,8 +18,20 @@
     RewriteCond %{REQUEST_URI} (.+)/$
     RewriteRule ^ %1 [L,R=301]
 
-    # Send Requests To Front Controller...
-    RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteRule ^ index.php [L]
+    # 1) File nyata (assets React, favicon, logo, symlink /storage) disajikan langsung
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^ - [L]
+
+    # 2) Jalur backend diteruskan ke Laravel
+    RewriteRule ^(api|sanctum)(/|$) index.php [L]
+
+    # 3) Sisanya (/, /pos, /inventory, dst.) dilayani React (SPA)
+    RewriteRule ^ app.html [L]
+</IfModule>
+
+# app.html jangan di-cache agar rilis baru langsung terpakai
+<IfModule mod_headers.c>
+    <FilesMatch "^app\.html$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
 </IfModule>

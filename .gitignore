@@ -1,3 +1,4 @@
 .git
 .AGENT
 .VSCodeCounter
+/backend/database/exports/
