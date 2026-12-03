@@ -36,12 +36,14 @@ DB_PORT=3306
 DB_DATABASE=pos_retail
 DB_USERNAME=<user mysql>
 DB_PASSWORD=<password mysql>
+DB_TIMEZONE=+00:00
 
 SESSION_DRIVER=file
 CACHE_STORE=file
 QUEUE_CONNECTION=sync
 ```
-Biarkan `APP_TIMEZONE=UTC` (waktu disimpan UTC; tampilan WIB diatur lewat `stores.timezone`).
+Backend dan sesi MySQL menggunakan UTC untuk penyimpanan waktu; tampilan mengikuti zona waktu toko
+di `stores.timezone` (default `Asia/Jakarta`).
 
 ## 6. Drop tabel lama dan jalankan migration
 ```bash
