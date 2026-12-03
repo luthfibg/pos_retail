@@ -207,7 +207,7 @@ Artisan::command('platform:operator-login {--no-browser : Siapkan tiket tanpa me
 
     $loginUrl = $uiUrl.'/platform/cli-login#ticket='.rawurlencode($ticket).'&fingerprint='.$ticketFingerprint;
     if ($this->option('no-browser')) {
-        $this->info('Tiket login terenkripsi telah disiapkan (berlaku 5 menit); mode --no-browser aktif.');
+        $this->info('Tiket login satu kali telah disiapkan (berlaku 5 menit); mode --no-browser aktif.');
 
         return 0;
     }

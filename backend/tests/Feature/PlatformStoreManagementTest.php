@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\PlatformCliLoginTicket;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\SeededTestCase;
 
@@ -52,6 +54,17 @@ class PlatformStoreManagementTest extends SeededTestCase
                 'password' => 'owner-password-123',
             ],
         ], $overrides);
+    }
+
+    private function encryptedCliTicket(int $userId, int $expiresAt, string $nonce): string
+    {
+        $encrypted = Crypt::encryptString(json_encode([
+            'user_id' => $userId,
+            'expires_at' => $expiresAt,
+            'nonce' => $nonce,
+        ], JSON_THROW_ON_ERROR));
+
+        return rtrim(strtr($encrypted, '+/', '-_'), '=');
     }
 
     public function test_store_management_requires_a_platform_operator_not_a_store_admin(): void
@@ -151,30 +164,49 @@ class PlatformStoreManagementTest extends SeededTestCase
         $this->artisan('platform:operator-login', ['--no-browser' => true])
             ->expectsQuestion('Username operator', 'platform-operator')
             ->expectsQuestion('Password operator', 'operator-password-123')
-            ->expectsOutputToContain('Tiket login terenkripsi telah disiapkan')
+            ->expectsOutputToContain('Tiket login satu kali telah disiapkan')
             ->assertExitCode(0);
-        $this->assertSame(0, DB::table('platform_cli_login_tickets')->count());
+        $this->assertSame(1, DB::table('platform_cli_login_tickets')->count());
 
         $tickets = app(PlatformCliLoginTicket::class);
         $ticket = $tickets->issue((int) $this->operator->id, now()->addMinutes(5)->timestamp);
-        $this->assertMatchesRegularExpression('/^[A-Za-z0-9_-]+$/', $ticket);
-        $ticketPayload = $tickets->decode($ticket);
-        $this->assertNotNull($ticketPayload);
+        $this->assertMatchesRegularExpression('/^[A-Za-z0-9]{64}$/', $ticket);
+        $ticketHash = hash('sha256', $ticket);
+        $this->assertDatabaseHas('platform_cli_login_tickets', [
+            'ticket_hash' => $ticketHash,
+            'user_id' => $this->operator->id,
+        ]);
 
         $exchange = $this->postJson('/api/platform/cli-login/exchange', ['ticket' => $ticket])
             ->assertOk()
             ->assertJsonPath('token_type', 'Bearer');
         $plainTextToken = $exchange->json('token');
         $this->assertNotEmpty($plainTextToken);
-        $this->assertDatabaseHas('platform_cli_login_tickets', [
-            'ticket_hash' => hash('sha256', $ticketPayload['nonce']),
-            'user_id' => $this->operator->id,
-        ]);
+        $this->assertDatabaseMissing('platform_cli_login_tickets', ['ticket_hash' => $ticketHash]);
 
         $this->withToken($plainTextToken)->getJson('/api/auth/me')
             ->assertOk()
             ->assertJsonPath('platform_operator', true)
             ->assertJsonPath('store', null);
+        $this->postJson('/api/platform/cli-login/exchange', ['ticket' => $ticket])->assertUnauthorized();
+    }
+
+    public function test_encrypted_cli_tickets_from_the_previous_protocol_still_exchange(): void
+    {
+        $nonce = Str::random(64);
+        $ticket = $this->encryptedCliTicket(
+            (int) $this->operator->id,
+            now()->addMinutes(5)->timestamp,
+            $nonce,
+        );
+
+        $this->postJson('/api/platform/cli-login/exchange', ['ticket' => $ticket])
+            ->assertOk()
+            ->assertJsonPath('token_type', 'Bearer');
+        $this->assertDatabaseHas('platform_cli_login_tickets', [
+            'ticket_hash' => hash('sha256', $nonce),
+            'user_id' => $this->operator->id,
+        ]);
         $this->postJson('/api/platform/cli-login/exchange', ['ticket' => $ticket])->assertUnauthorized();
     }
 
@@ -199,20 +231,16 @@ class PlatformStoreManagementTest extends SeededTestCase
     {
         $tickets = app(PlatformCliLoginTicket::class);
         $expiredTicket = $tickets->issue((int) $this->operator->id, now()->subSecond()->timestamp);
-        $expiredPayload = $tickets->decode($expiredTicket);
-        $this->assertNotNull($expiredPayload);
+        $expiredHash = hash('sha256', $expiredTicket);
         $this->postJson('/api/platform/cli-login/exchange', ['ticket' => $expiredTicket])->assertUnauthorized();
-        $this->assertDatabaseMissing('platform_cli_login_tickets', ['ticket_hash' => hash('sha256', $expiredPayload['nonce'])]);
+        $this->assertDatabaseMissing('platform_cli_login_tickets', ['ticket_hash' => $expiredHash]);
 
         $revokedTicket = $tickets->issue((int) $this->operator->id, now()->addMinutes(5)->timestamp);
-        $revokedPayload = $tickets->decode($revokedTicket);
-        $this->assertNotNull($revokedPayload);
+        $revokedHash = hash('sha256', $revokedTicket);
         DB::table('platform_operators')->where('user_id', $this->operator->id)->update(['is_active' => 0]);
 
         $this->postJson('/api/platform/cli-login/exchange', ['ticket' => $revokedTicket])->assertUnauthorized();
-        $this->assertDatabaseMissing('platform_cli_login_tickets', [
-            'ticket_hash' => hash('sha256', $revokedPayload['nonce']),
-        ]);
+        $this->assertDatabaseMissing('platform_cli_login_tickets', ['ticket_hash' => $revokedHash]);
     }
 
     public function test_operator_creates_store_and_initial_admin_atomically_with_defaults(): void

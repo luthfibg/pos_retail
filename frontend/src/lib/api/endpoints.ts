@@ -185,13 +185,20 @@ export const stockMonitoringApi = {
 };
 
 export const platformCliLoginApi = {
-  exchange: (ticket: string, issuedFingerprint: string, clientFingerprint: string) =>
+  exchange: (
+    ticket: string,
+    fingerprints?: { issuedFingerprint: string; clientFingerprint: string },
+  ) =>
     api<{ token: string; token_type: 'Bearer' }>('/platform/cli-login/exchange', {
       method: 'POST',
       body: {
         ticket,
-        issued_fingerprint: issuedFingerprint,
-        client_fingerprint: clientFingerprint,
+        ...(fingerprints
+          ? {
+              issued_fingerprint: fingerprints.issuedFingerprint,
+              client_fingerprint: fingerprints.clientFingerprint,
+            }
+          : {}),
       },
     }),
 };

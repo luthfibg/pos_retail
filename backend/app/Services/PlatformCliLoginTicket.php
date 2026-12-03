@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use JsonException;
 
@@ -11,13 +13,14 @@ class PlatformCliLoginTicket
 {
     public function issue(int $userId, int $expiresAt): string
     {
-        $encrypted = Crypt::encryptString(json_encode([
+        $ticket = Str::random(64);
+        DB::table('platform_cli_login_tickets')->insert([
+            'ticket_hash' => hash('sha256', $ticket),
             'user_id' => $userId,
-            'expires_at' => $expiresAt,
-            'nonce' => Str::random(64),
-        ], JSON_THROW_ON_ERROR));
+            'expires_at' => Carbon::createFromTimestamp($expiresAt)->toDateTimeString(),
+        ]);
 
-        return rtrim(strtr($encrypted, '+/', '-_'), '=');
+        return $ticket;
     }
 
     /**

@@ -21,7 +21,7 @@ class PlatformCliLoginController extends Controller
     public function exchange(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'ticket' => ['required', 'string', 'min:100', 'max:2048'],
+            'ticket' => ['required', 'string', 'min:64', 'max:2048', 'regex:/^[A-Za-z0-9_-]+$/'],
             'issued_fingerprint' => ['nullable', 'string', 'size:12', 'regex:/^[a-f0-9]{12}$/'],
             'client_fingerprint' => ['nullable', 'string', 'size:12', 'regex:/^[a-f0-9]{12}$/'],
         ]);
@@ -31,43 +31,66 @@ class PlatformCliLoginController extends Controller
             'client_ticket_fingerprint' => $validated['client_fingerprint'] ?? null,
         ];
         $ticket = $this->tickets->decode($validated['ticket']);
-        if ($ticket === null) {
-            $this->logRejected('ticket_invalid_or_wrong_app_key', $ticketFingerprint, $request, fingerprints: $diagnosticFingerprints);
-            abort(401, 'Tiket login tidak valid atau sudah kedaluwarsa.');
-        }
-        if (now()->timestamp >= $ticket['expires_at']) {
+        if ($ticket !== null && now()->timestamp >= $ticket['expires_at']) {
             $this->logRejected('ticket_expired', $ticketFingerprint, $request, $ticket['user_id'], $diagnosticFingerprints);
             abort(401, 'Tiket login tidak valid atau sudah kedaluwarsa.');
         }
 
-        $result = DB::transaction(function () use ($ticket) {
+        $result = DB::transaction(function () use ($ticket, $validated) {
+            if ($ticket === null) {
+                $ticketHash = hash('sha256', $validated['ticket']);
+                $issuedTicket = DB::table('platform_cli_login_tickets')
+                    ->where('ticket_hash', $ticketHash)
+                    ->useWritePdo()
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($issuedTicket === null) {
+                    return ['failure_reason' => 'ticket_not_found_or_already_used'];
+                }
+
+                DB::table('platform_cli_login_tickets')->where('ticket_hash', $ticketHash)->delete();
+                if (now()->greaterThanOrEqualTo($issuedTicket->expires_at)) {
+                    return [
+                        'failure_reason' => 'ticket_expired',
+                        'user_id' => (int) $issuedTicket->user_id,
+                    ];
+                }
+
+                $userId = (int) $issuedTicket->user_id;
+            } else {
+                $userId = $ticket['user_id'];
+            }
+
             $user = User::query()
-                ->whereKey($ticket['user_id'])
+                ->whereKey($userId)
                 ->useWritePdo()
                 ->lockForUpdate()
                 ->first();
             $isActiveOperator = DB::table('platform_operators')
-                ->where('user_id', $ticket['user_id'])
+                ->where('user_id', $userId)
                 ->where('is_active', 1)
                 ->useWritePdo()
                 ->exists();
             if ($user === null || ! $user->is_active || ! $isActiveOperator) {
                 return [
                     'failure_reason' => $user === null || ! $user->is_active ? 'user_inactive_or_missing' : 'operator_inactive',
-                    'user_id' => $ticket['user_id'],
+                    'user_id' => $userId,
                 ];
             }
 
-            $consumed = DB::table('platform_cli_login_tickets')->insertOrIgnore([
-                'ticket_hash' => hash('sha256', $ticket['nonce']),
-                'user_id' => $ticket['user_id'],
-                'expires_at' => Carbon::createFromTimestamp($ticket['expires_at'])->toDateTimeString(),
-            ]);
-            if ($consumed !== 1) {
-                return [
-                    'failure_reason' => 'ticket_already_used',
-                    'user_id' => $ticket['user_id'],
-                ];
+            if ($ticket !== null) {
+                $consumed = DB::table('platform_cli_login_tickets')->insertOrIgnore([
+                    'ticket_hash' => hash('sha256', $ticket['nonce']),
+                    'user_id' => $userId,
+                    'expires_at' => Carbon::createFromTimestamp($ticket['expires_at'])->toDateTimeString(),
+                ]);
+                if ($consumed !== 1) {
+                    return [
+                        'failure_reason' => 'ticket_already_used',
+                        'user_id' => $userId,
+                    ];
+                }
             }
 
             $expiresAt = now()->addHours((int) config('pos.token_ttl_hours', 12));
