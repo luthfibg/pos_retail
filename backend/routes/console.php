@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Symfony\Component\Process\Exception\ProcessStartFailedException;
 use Symfony\Component\Process\Process;
 
 Artisan::command('inspire', function () {
@@ -218,14 +219,22 @@ Artisan::command('platform:operator-login {--no-browser : Siapkan tiket tanpa me
         default => ['xdg-open', $loginUrl],
     };
     $process = new Process($browserCommand);
-    $process->run();
-    if (! $process->isSuccessful()) {
+    try {
+        $process->run();
+    } catch (ProcessStartFailedException $exception) {
+        $this->error('Browser gagal dibuka: '.$exception->getMessage());
+
+        return 1;
+    }
+
+    // explorer.exe may hand the URL to the browser and still return a nonzero exit code.
+    if (PHP_OS_FAMILY !== 'Windows' && ! $process->isSuccessful()) {
         $this->error('Browser gagal dibuka. Pastikan PLATFORM_UI_URL benar dan jalankan ulang command.');
 
         return 1;
     }
 
-    $this->info('Login berhasil. Browser dibuka menuju daftar tenant.');
+    $this->info('Login operator berhasil. Browser dibuka menuju daftar tenant.');
 
     return 0;
 })->purpose('Login operator dan buka UI daftar tenant');

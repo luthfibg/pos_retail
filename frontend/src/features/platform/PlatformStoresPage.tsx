@@ -6,7 +6,7 @@ import { ErrorNotice } from '@/components/ui/ErrorNotice';
 import { Pagination } from '@/components/ui/Pagination';
 import { useDebounce } from '@/hooks/useDebounce';
 import { platformStoreApi } from '@/lib/api/endpoints';
-import type { PlatformStore, PlatformStoreDetail, PlatformTenantInput } from '@/lib/api/types';
+import type { PlatformAdminProfileInput, PlatformStore, PlatformStoreDetail, PlatformTenantInput } from '@/lib/api/types';
 
 export function PlatformStoresPage() {
   const { me, logout } = useAuth();
@@ -301,16 +301,63 @@ function TenantDetailDialog({ storeId, onClose }: { storeId: number; onClose: ()
 }
 
 function TenantDetailContent({ store }: { store: PlatformStoreDetail }) {
+  const queryClient = useQueryClient();
+  const [editingStoreName, setEditingStoreName] = useState(false);
+  const [editingAdminId, setEditingAdminId] = useState<number | null>(null);
+  const updateStoreName = useMutation({
+    mutationFn: (name: string) => platformStoreApi.updateName(store.id, name),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['platform-store', store.id] }),
+        queryClient.invalidateQueries({ queryKey: ['platform-stores'] }),
+      ]);
+      setEditingStoreName(false);
+    },
+  });
+  const updateAdminProfile = useMutation({
+    mutationFn: ({ adminId, input }: { adminId: number; input: PlatformAdminProfileInput }) =>
+      platformStoreApi.updateAdminProfile(store.id, adminId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['platform-store', store.id] });
+      setEditingAdminId(null);
+    },
+  });
+  const busy = updateStoreName.isPending || updateAdminProfile.isPending;
+
   return (
     <div className="space-y-4 text-sm">
       <dl className="grid grid-cols-2 gap-3">
         <DetailValue label="Kode" value={store.code} />
-        <DetailValue label="Nama" value={store.name} />
+        <div>
+          <dt className="text-xs text-slate-500">Nama</dt>
+          <dd className="flex items-center gap-2 font-medium">
+            <span>{store.name}</span>
+            {!editingStoreName && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => { updateStoreName.reset(); setEditingStoreName(true); }}
+                className="text-xs font-normal underline disabled:opacity-50"
+              >
+                Ubah
+              </button>
+            )}
+          </dd>
+        </div>
         <DetailValue label="Status" value={store.is_active ? 'Aktif' : 'Nonaktif'} />
         <DetailValue label="Zona waktu" value={store.timezone} />
         <DetailValue label="Mata uang" value={store.currency} />
         <DetailValue label="Jumlah pengguna" value={String(store.user_count)} />
       </dl>
+      {editingStoreName && (
+        <StoreNameEditForm
+          initialName={store.name}
+          busy={updateStoreName.isPending}
+          error={updateStoreName.error}
+          onCancel={() => { updateStoreName.reset(); setEditingStoreName(false); }}
+          onSubmit={(name) => updateStoreName.mutate(name)}
+        />
+      )}
       <div>
         <h3 className="mb-2 font-medium">Akun Admin toko</h3>
         {store.admin_users.length === 0 ? (
@@ -318,15 +365,122 @@ function TenantDetailContent({ store }: { store: PlatformStoreDetail }) {
         ) : (
           <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
             {store.admin_users.map((admin) => (
-              <li key={admin.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                <span>{admin.name}<span className="block text-xs text-slate-500">{admin.username}{admin.email ? ` · ${admin.email}` : ''}</span></span>
-                <ActiveBadge active={admin.is_active} />
+              <li key={admin.id} className="px-3 py-2">
+                {editingAdminId === admin.id ? (
+                  <AdminProfileEditForm
+                    admin={admin}
+                    busy={updateAdminProfile.isPending}
+                    error={updateAdminProfile.error}
+                    onCancel={() => { updateAdminProfile.reset(); setEditingAdminId(null); }}
+                    onSubmit={(input) => updateAdminProfile.mutate({ adminId: admin.id, input })}
+                  />
+                ) : (
+                  <div className="flex items-center justify-between gap-3">
+                    <span>{admin.name}<span className="block text-xs text-slate-500">{admin.username}{admin.email ? ` · ${admin.email}` : ''}</span></span>
+                    <div className="flex items-center gap-3">
+                      <ActiveBadge active={admin.is_active} />
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => { updateAdminProfile.reset(); setEditingAdminId(admin.id); }}
+                        className="underline disabled:opacity-50"
+                      >
+                        Ubah
+                      </button>
+                    </div>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
         )}
       </div>
     </div>
+  );
+}
+
+function StoreNameEditForm({
+  initialName,
+  busy,
+  error,
+  onCancel,
+  onSubmit,
+}: {
+  initialName: string;
+  busy: boolean;
+  error: unknown;
+  onCancel: () => void;
+  onSubmit: (name: string) => void;
+}) {
+  const [name, setName] = useState(initialName);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!busy) onSubmit(name.trim());
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3 rounded-md border border-slate-200 p-3">
+      <label className="block space-y-1">
+        <span className="text-xs text-slate-500">Nama toko</span>
+        <input required maxLength={150} value={name} onChange={(event) => setName(event.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2" />
+      </label>
+      <ErrorNotice error={error} />
+      <div className="flex justify-end gap-2">
+        <button type="button" disabled={busy} onClick={onCancel} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50">Batal</button>
+        <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">{busy ? 'Menyimpan…' : 'Simpan'}</button>
+      </div>
+    </form>
+  );
+}
+
+function AdminProfileEditForm({
+  admin,
+  busy,
+  error,
+  onCancel,
+  onSubmit,
+}: {
+  admin: PlatformStoreDetail['admin_users'][number];
+  busy: boolean;
+  error: unknown;
+  onCancel: () => void;
+  onSubmit: (input: PlatformAdminProfileInput) => void;
+}) {
+  const [values, setValues] = useState({
+    name: admin.name,
+    username: admin.username,
+    email: admin.email ?? '',
+  });
+
+  function update(field: keyof typeof values, value: string) {
+    setValues((current) => ({ ...current, [field]: value }));
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    onSubmit({
+      name: values.name.trim(),
+      username: values.username.trim(),
+      email: values.email.trim() || null,
+    });
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1"><span className="text-xs text-slate-500">Nama</span><input required maxLength={150} value={values.name} onChange={(event) => update('name', event.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+        <label className="space-y-1"><span className="text-xs text-slate-500">Username</span><input required maxLength={60} pattern="[A-Za-z0-9._-]+" value={values.username} onChange={(event) => update('username', event.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+        <label className="space-y-1 sm:col-span-2"><span className="text-xs text-slate-500">Email (opsional)</span><input type="email" maxLength={190} value={values.email} onChange={(event) => update('email', event.target.value)} className="w-full rounded-md border border-slate-300 px-3 py-2" /></label>
+      </div>
+      <p className="text-xs text-slate-500">Jika akun ini digunakan di tenant lain, perubahan profil berlaku untuk akun tersebut juga.</p>
+      <ErrorNotice error={error} />
+      <div className="flex justify-end gap-2">
+        <button type="button" disabled={busy} onClick={onCancel} className="rounded-md border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50">Batal</button>
+        <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">{busy ? 'Menyimpan…' : 'Simpan'}</button>
+      </div>
+    </form>
   );
 }
 

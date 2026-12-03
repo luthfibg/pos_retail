@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StorePlatformTenantRequest;
+use App\Http\Requests\UpdatePlatformAdminProfileRequest;
+use App\Http\Requests\UpdatePlatformStoreRequest;
 use App\Services\PlatformStoreService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,6 +38,20 @@ class PlatformStoreController extends Controller
         return response()->json([
             'data' => $this->stores->create($request->user(), $request->validated()),
         ], 201);
+    }
+
+    public function update(UpdatePlatformStoreRequest $request, int $store): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->stores->updateName($request->user(), $store, $request->validated()['name']),
+        ]);
+    }
+
+    public function updateAdminProfile(UpdatePlatformAdminProfileRequest $request, int $store, int $admin): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->stores->updateAdminProfile($request->user(), $store, $admin, $request->validated()),
+        ]);
     }
 
     public function updateStatus(Request $request, int $store): JsonResponse

@@ -73,6 +73,11 @@ class PlatformStoreManagementTest extends SeededTestCase
         Sanctum::actingAs($admin, ['*']);
         $this->getJson('/api/platform/stores')->assertForbidden();
         $this->postJson('/api/platform/stores', $this->tenantPayload())->assertForbidden();
+        $this->patchJson('/api/platform/stores/1', ['name' => 'Toko Baru'])->assertForbidden();
+        $this->patchJson('/api/platform/stores/1/admins/1', [
+            'name' => 'Admin Baru',
+            'username' => 'admin-baru',
+        ])->assertForbidden();
 
         $this->app['auth']->forgetGuards();
         $this->getJson('/api/platform/stores')->assertUnauthorized();
@@ -291,6 +296,105 @@ class PlatformStoreManagementTest extends SeededTestCase
             ->assertJsonPath('store.id', $storeId)
             ->assertJsonPath('store.code', 'CLIENT-01')
             ->assertJsonPath('roles.0', 'Admin');
+    }
+
+    public function test_operator_can_update_store_name_and_admin_profile(): void
+    {
+        $this->asOperator();
+        $created = $this->postJson('/api/platform/stores', $this->tenantPayload())
+            ->assertCreated();
+        $storeId = (int) $created->json('data.id');
+        $adminId = (int) $created->json('data.initial_owner.id');
+
+        $this->patchJson("/api/platform/stores/{$storeId}", ['name' => 'Toko Klien Diperbarui'])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Toko Klien Diperbarui')
+            ->assertJsonPath('data.code', 'CLIENT-01')
+            ->assertJsonPath('data.timezone', 'Asia/Jakarta')
+            ->assertJsonPath('data.currency', 'IDR');
+
+        $this->patchJson("/api/platform/stores/{$storeId}/admins/{$adminId}", [
+            'name' => 'Admin Diperbarui',
+            'username' => 'admin-client-01',
+            'email' => null,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Admin Diperbarui')
+            ->assertJsonPath('data.username', 'admin-client-01')
+            ->assertJsonPath('data.email', null)
+            ->assertJsonPath('data.is_active', true);
+
+        $this->assertDatabaseHas('stores', [
+            'id' => $storeId,
+            'code' => 'CLIENT-01',
+            'name' => 'Toko Klien Diperbarui',
+            'timezone' => 'Asia/Jakarta',
+            'currency' => 'IDR',
+        ]);
+        $this->assertDatabaseHas('users', [
+            'id' => $adminId,
+            'name' => 'Admin Diperbarui',
+            'username' => 'admin-client-01',
+            'email' => null,
+            'is_active' => 1,
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'platform.store_update',
+            'entity_type' => 'store',
+            'entity_id' => $storeId,
+            'actor_id' => $this->operator->id,
+            'store_id' => null,
+        ]);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'platform.admin_profile_update',
+            'entity_type' => 'user',
+            'entity_id' => $adminId,
+            'actor_id' => $this->operator->id,
+            'store_id' => null,
+        ]);
+    }
+
+    public function test_platform_updates_reject_immutable_fields_duplicate_admin_identity_and_foreign_admins(): void
+    {
+        $this->asOperator();
+        $first = $this->postJson('/api/platform/stores', $this->tenantPayload())->assertCreated();
+        $firstStoreId = (int) $first->json('data.id');
+        $firstAdminId = (int) $first->json('data.initial_owner.id');
+        $second = $this->postJson('/api/platform/stores', $this->tenantPayload([
+            'code' => 'CLIENT-02',
+            'owner' => [
+                'name' => 'Admin Kedua',
+                'username' => 'owner-client-02',
+                'email' => 'owner02@example.test',
+                'password' => 'owner-password-456',
+            ],
+        ]))->assertCreated();
+        $secondAdminId = (int) $second->json('data.initial_owner.id');
+
+        $this->patchJson("/api/platform/stores/{$firstStoreId}", [
+            'name' => 'Nama Baru',
+            'code' => 'CLIENT-CHANGED',
+            'timezone' => 'UTC',
+            'currency' => 'USD',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['code', 'timezone', 'currency']);
+        $this->patchJson("/api/platform/stores/{$firstStoreId}/admins/{$firstAdminId}", [
+            'name' => 'Admin Pertama',
+            'username' => 'owner-client-02',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['username']);
+        $this->patchJson("/api/platform/stores/{$firstStoreId}/admins/{$firstAdminId}", [
+            'name' => 'Admin Pertama',
+            'username' => 'owner-client-01',
+            'is_active' => false,
+            'password' => 'changed-password',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['is_active', 'password']);
+        $this->patchJson("/api/platform/stores/{$firstStoreId}/admins/{$secondAdminId}", [
+            'name' => 'Admin Asing',
+            'username' => 'admin-asing',
+        ])->assertNotFound();
+
+        $this->assertDatabaseHas('stores', ['id' => $firstStoreId, 'name' => 'Toko Klien Satu']);
+        $this->assertDatabaseHas('users', ['id' => $firstAdminId, 'username' => 'owner-client-01']);
+        $this->assertDatabaseHas('users', ['id' => $secondAdminId, 'username' => 'owner-client-02']);
     }
 
     public function test_tenant_deactivation_blocks_store_access_without_deleting_data_and_can_be_reversed(): void

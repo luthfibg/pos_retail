@@ -11,5 +11,9 @@ Route::middleware(['auth:sanctum', 'platform.operator'])->prefix('platform')->gr
     Route::get('stores', [PlatformStoreController::class, 'index']);
     Route::post('stores', [PlatformStoreController::class, 'store']);
     Route::get('stores/{store}', [PlatformStoreController::class, 'show'])->whereNumber('store');
+    Route::patch('stores/{store}', [PlatformStoreController::class, 'update'])->whereNumber('store');
+    Route::patch('stores/{store}/admins/{admin}', [PlatformStoreController::class, 'updateAdminProfile'])
+        ->whereNumber('store')
+        ->whereNumber('admin');
     Route::patch('stores/{store}/status', [PlatformStoreController::class, 'updateStatus'])->whereNumber('store');
 });

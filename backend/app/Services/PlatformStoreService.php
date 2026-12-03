@@ -117,6 +117,89 @@ class PlatformStoreService
         ];
     }
 
+    /** @return array<string, mixed> */
+    public function updateName(User $actor, int $storeId, string $name): array
+    {
+        return DB::transaction(function () use ($actor, $storeId, $name) {
+            $store = DB::table('stores')->where('id', $storeId)->lockForUpdate()->first();
+            abort_if($store === null, 404, 'Toko tidak ditemukan.');
+
+            if ($store->name !== $name) {
+                DB::table('stores')->where('id', $storeId)->update([
+                    'name' => $name,
+                    'updated_at' => now(),
+                ]);
+
+                $this->audit->log(
+                    'platform.store_update',
+                    'store',
+                    $storeId,
+                    before: ['name' => $store->name],
+                    after: ['name' => $name],
+                    actorId: $actor->id,
+                );
+            }
+
+            return $this->present(DB::table('stores')->where('id', $storeId)->first());
+        });
+    }
+
+    /**
+     * @param  array{name: string, username: string, email?: string|null}  $data
+     * @return array<string, mixed>
+     */
+    public function updateAdminProfile(User $actor, int $storeId, int $adminId, array $data): array
+    {
+        return DB::transaction(function () use ($actor, $storeId, $adminId, $data) {
+            $admin = DB::table('users as u')
+                ->where('u.id', $adminId)
+                ->whereExists(fn ($query) => $query->select(DB::raw(1))
+                    ->from('user_roles as ur')
+                    ->join('roles as r', 'r.id', '=', 'ur.role_id')
+                    ->whereColumn('ur.user_id', 'u.id')
+                    ->where('ur.store_id', $storeId)
+                    ->where('r.name', 'Admin'))
+                ->lockForUpdate()
+                ->first(['u.id', 'u.name', 'u.username', 'u.email', 'u.is_active']);
+            abort_if($admin === null, 404, 'Akun Admin tidak ditemukan pada tenant ini.');
+
+            $before = [];
+            $after = [];
+            foreach (['name', 'username', 'email'] as $field) {
+                if (! \array_key_exists($field, $data)) {
+                    continue;
+                }
+
+                $value = $data[$field];
+                if ($admin->{$field} !== $value) {
+                    $before[$field] = $admin->{$field};
+                    $after[$field] = $value;
+                }
+            }
+
+            if ($after !== []) {
+                DB::table('users')->where('id', $adminId)->update($after + ['updated_at' => now()]);
+
+                $this->audit->log(
+                    'platform.admin_profile_update',
+                    'user',
+                    $adminId,
+                    before: $before,
+                    after: $after,
+                    actorId: $actor->id,
+                );
+            }
+
+            return [
+                'id' => (int) $admin->id,
+                'name' => $after['name'] ?? $admin->name,
+                'username' => $after['username'] ?? $admin->username,
+                'email' => \array_key_exists('email', $after) ? $after['email'] : $admin->email,
+                'is_active' => (bool) $admin->is_active,
+            ];
+        });
+    }
+
     /** @param array{is_active: bool, reason?: string|null} $data
      * @return array<string, mixed>
      */

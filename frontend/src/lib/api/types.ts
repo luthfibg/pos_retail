@@ -434,6 +434,12 @@ export interface PlatformTenantInput {
   };
 }
 
+export interface PlatformAdminProfileInput {
+  name: string;
+  username: string;
+  email: string | null;
+}
+
 export interface WarehouseSetting {
   enabled: boolean;
   locations: Array<{

@@ -9,7 +9,7 @@ import type {
   StockTransfer, StockTransferInput, StockTransferStatus, StockTransferSummary,
   DashboardReport, ProfitReport, FinancialReport, FinancialPurchaseOrder, BillingPeriod, Invoice, InvoiceSummary, InvoiceStatus,
   AnnualReceivableReport, AnnualReceivableReportYears, AnnualReceivableReportSetting,
-  ManagedRole, ManagedUser, PlatformStore, PlatformStoreDetail, PlatformTenantInput,
+  ManagedRole, ManagedUser, PlatformAdminProfileInput, PlatformStore, PlatformStoreDetail, PlatformTenantInput,
   WarehouseSetting, InventoryMenuSetting, AdminModelId, AdminModelSetting, ApprovalAuthMode, ApprovalAuthSetting, StockMonitoringSetting,
   PurchaseOrderSupplierSelectionSetting, PurchaseOrderOwnerSetting,
   AuthorizationKeyStatus, AuthorizationKeyType, AuthorizationKeyHolder, StockAuthoritySetting, StockAuthorityUpdate,
@@ -212,6 +212,16 @@ export const platformStoreApi = {
       '/platform/stores',
       { method: 'POST', body: input },
     ).then((r) => r.data),
+  updateName: (id: number, name: string) =>
+    api<{ data: PlatformStore }>(`/platform/stores/${id}`, {
+      method: 'PATCH',
+      body: { name },
+    }).then((r) => r.data),
+  updateAdminProfile: (storeId: number, adminId: number, input: PlatformAdminProfileInput) =>
+    api<{ data: PlatformStoreDetail['admin_users'][number] }>(`/platform/stores/${storeId}/admins/${adminId}`, {
+      method: 'PATCH',
+      body: input,
+    }).then((r) => r.data),
   setActive: (id: number, is_active: boolean, reason?: string) =>
     api<{ data: PlatformStore }>(`/platform/stores/${id}/status`, {
       method: 'PATCH',
