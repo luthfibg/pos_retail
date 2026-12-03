@@ -66,9 +66,6 @@ export function BankAccountsSettingsPage({ embedded = false }: { embedded?: bool
     <div className={pageClass(embedded, 'max-w-3xl')}>
       <div>
         <SettingsTitle embedded>Rekening bank</SettingsTitle>
-        <p className="mt-1 text-sm text-slate-600">
-          Rekening ini hanya dicantumkan pada pesanan pembelian. Aplikasi tidak menyimpan saldonya atau memeriksa apakah dananya cukup. Maksimal lima rekening, termasuk yang dinonaktifkan.
-        </p>
       </div>
 
       <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-5">

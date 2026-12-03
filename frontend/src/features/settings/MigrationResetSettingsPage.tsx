@@ -57,10 +57,6 @@ export function MigrationResetSettingsPage({ embedded = false }: { embedded?: bo
             Reset otomatis tidak tersedia untuk migrasi ini karena data penelusuran reset belum lengkap.
           </p>
         ) : <div className="space-y-4">
-          <div className="rounded-md border border-orange-200 bg-orange-50 p-3 text-sm text-orange-900">
-            Reset akan membalik saldo kas dan stok secara tercatat, menghapus saldo piutang migrasi yang belum ditagih,
-            lalu membuka kembali tahap migrasi. Reset ditolak bila hasil migrasi sudah dipakai atau ditautkan ke proses operasional.
-          </div>
           <Field label="Username Owner">
             <input
               className={inputCls}

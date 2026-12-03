@@ -1,8 +1,8 @@
 <?php
 
 return [
-    'default_store_code' => env('POS_STORE_CODE', 'SMK'),
-    'default_store_name' => env('POS_STORE_NAME', 'Toko SMK'),
+    'default_store_code' => env('POS_STORE_CODE', 'RITEL-001'),
+    'default_store_name' => env('POS_STORE_NAME', 'Toko Retail'),
 
     // Masa berlaku token API (jam)
     'token_ttl_hours' => (int) env('POS_TOKEN_TTL_HOURS', 12),

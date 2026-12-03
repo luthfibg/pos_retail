@@ -96,9 +96,6 @@ export function StockMonitoringSettingsPage({ embedded = false }: { embedded?: b
     <div className={pageClass(embedded, 'max-w-2xl')}>
       <div>
         <SettingsTitle embedded>Batas stok untuk pemantauan</SettingsTitle>
-        <p className="mt-1 text-sm text-slate-600">
-          Jika jumlah stok barang aktif di seluruh lokasi sama dengan atau kurang dari batas ini, sistem akan membuat atau memperbarui draf permintaan pembelian otomatis.
-        </p>
       </div>
 
       <form onSubmit={review} noValidate className="space-y-4 rounded-lg border border-slate-200 bg-white p-5">

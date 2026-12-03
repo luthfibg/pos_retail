@@ -31,7 +31,6 @@ export function AnnualReceivableSettingsPage({ embedded = false }: { embedded?: 
     <div className={pageClass(embedded, 'max-w-xl')}>
       <div>
         <SettingsTitle embedded>Tanggal cetak laporan piutang tahunan</SettingsTitle>
-        <p className="mt-1 text-sm text-slate-600">Pilih bulan dan tanggal yang dicantumkan sebagai tanggal cetak pada laporan piutang tahunan.</p>
       </div>
       <ErrorNotice error={setting.error} />
       <ErrorNotice error={update.error} />

@@ -30,7 +30,9 @@ class SeederTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $storeId = DB::table('stores')->where('code', 'SMK')->value('id');
+        $this->assertSame('RITEL-001', config('pos.default_store_code'));
+        $this->assertSame('Toko Retail', config('pos.default_store_name'));
+        $storeId = DB::table('stores')->where('code', 'RITEL-001')->value('id');
         $this->assertNotNull($storeId);
 
         $this->assertSame(2, DB::table('fund_accounts')->where('store_id', $storeId)->count());

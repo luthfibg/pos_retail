@@ -23,7 +23,6 @@ import {
 import { displayRole } from './roleLabel';
 
 const QUERY_KEY = ['settings', 'stock-authority'];
-const MODEL_LABEL = { simple: 'toko sederhana', standard: 'toko dengan pembagian tugas' } as const;
 
 export function StockAuthoritySettingsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const queryClient = useQueryClient();
@@ -56,7 +55,7 @@ export function StockAuthoritySettingsPage({ embedded = false }: { embedded?: bo
     );
   }
 
-  const { rules, assignable_roles: roles, admin_model: model, warehouse_enabled: warehouseEnabled } = query.data;
+  const { rules, assignable_roles: roles } = query.data;
   const changes = pendingChanges(rules, draft);
   const empty = emptyRuleKeys(rules, draft);
   const groups = groupRules(rules);
@@ -74,10 +73,6 @@ export function StockAuthoritySettingsPage({ embedded = false }: { embedded?: bo
     <div className={pageClass(embedded, 'max-w-4xl')}>
       <div>
         <SettingsTitle embedded={embedded}>Akses untuk mengelola stok</SettingsTitle>
-        <p className="text-sm text-slate-600">
-          Pilih peran yang boleh melakukan setiap kegiatan stok. Pengaturan ini berlaku untuk <strong>{MODEL_LABEL[model]}</strong>
-          {warehouseEnabled ? '.' : '; akses Gudang baru berlaku setelah fitur Gudang diaktifkan.'} Akses khusus untuk pengguna tertentu tetap mengikuti pengaturan masing-masing.
-        </p>
       </div>
 
       {notice && <p role="status" className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}

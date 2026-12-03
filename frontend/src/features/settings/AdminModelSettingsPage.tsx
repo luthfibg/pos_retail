@@ -73,9 +73,6 @@ export function AdminModelSettingsPage({ embedded = false }: { embedded?: boolea
     <div className={pageClass(embedded, 'max-w-4xl')}>
       <div>
         <SettingsTitle embedded={embedded}>Pembagian tugas toko</SettingsTitle>
-        <p className="mt-1 text-sm text-slate-600">
-          Pilih cara tugas toko dibagi. Pengaturan ini menentukan peran yang dapat dipilih untuk setiap akun.
-        </p>
       </div>
 
       {notice && <p role="status" className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}

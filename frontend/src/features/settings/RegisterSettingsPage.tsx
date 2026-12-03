@@ -55,7 +55,6 @@ export function RegisterSettingsPage({ embedded = false }: { embedded?: boolean 
     <div className={embedded ? 'space-y-4' : 'space-y-4 p-6'}>
       {!embedded && <div>
         <h1 className="text-xl font-semibold">Mesin kasir</h1>
-        <p className="mt-1 text-sm text-slate-600">Kelola titik kasir dan laci uang di toko.</p>
       </div>}
       <ErrorNotice error={list.error ?? create.error ?? update.error ?? toggle.error ?? deactivate.error} />
       <form className="flex flex-wrap items-end gap-3 rounded-md border border-slate-200 p-3" onSubmit={submitCreate}>

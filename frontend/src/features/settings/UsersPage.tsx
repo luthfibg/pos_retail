@@ -140,7 +140,6 @@ export function UsersPage({ embedded = false }: { embedded?: boolean } = {}) {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           {embedded ? <h3 className="sr-only">Pengguna</h3> : <h1 className="text-2xl font-semibold">Pengguna</h1>}
-          <p className="mt-1 text-sm text-slate-600">Kelola akun, peran, akses, dan status pengguna di toko ini.</p>
         </div>
         <button type="button" onClick={openCreate} disabled={roles.isLoading || Boolean(roles.error)} className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50">Tambah pengguna</button>
       </header>

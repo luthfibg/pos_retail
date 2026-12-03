@@ -39,6 +39,15 @@ describe('settingsSections', () => {
     expect(visibleSections(only('discount.manage'), 'pajak')).toEqual([]);
   });
 
+  it('deskripsi section merangkum tujuan dan batas pengaturan', () => {
+    expect(visibleSections(all).find((section) => section.id === 'store-name')?.description)
+      .toContain('kode, ID, mata uang, dan zona waktu');
+    expect(visibleSections(all).find((section) => section.id === 'migration-reset')?.description)
+      .toContain('autentikasi Owner');
+    expect(visibleSections(all).find((section) => section.id === 'bank-accounts')?.description)
+      .toContain('maksimal lima rekening');
+  });
+
   it('mengelompokkan per kategori dan membuang kategori kosong', () => {
     const groups = groupSections(visibleSections(only('settings.manage', 'user.manage')));
     expect(groups.map((group) => group.label)).toEqual(['Toko', 'Penjualan & harga', 'Akun', 'Piutang']);

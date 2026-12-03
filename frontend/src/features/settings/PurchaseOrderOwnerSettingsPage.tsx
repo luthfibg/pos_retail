@@ -38,9 +38,6 @@ export function PurchaseOrderOwnerSettingsPage({ embedded = false }: { embedded?
     <div className={pageClass(embedded, 'max-w-2xl')}>
       <div>
         <SettingsTitle embedded>Akun pemilik toko untuk pembelian</SettingsTitle>
-        <p className="mt-1 text-sm text-slate-600">
-          Pilih akun pemilik toko yang mengonfirmasi permintaan pembelian dan namanya dicantumkan pada pesanan pembelian.
-        </p>
       </div>
       <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-5">
         <ErrorNotice error={mutation.error} />

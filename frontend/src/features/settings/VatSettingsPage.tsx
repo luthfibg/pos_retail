@@ -71,9 +71,6 @@ export function VatSettingsPage({ embedded = false }: { embedded?: boolean } = {
     <div className={pageClass(embedded, 'max-w-2xl')}>
       <div>
         <SettingsTitle embedded={embedded}>Pengaturan PPN</SettingsTitle>
-        <p className="mt-1 text-sm text-slate-600">
-          PPN dihitung saat kasir mencatat penjualan tunai maupun kredit. Tagihan HRD mengambil PPN dari struk agar tidak dihitung dua kali.
-        </p>
       </div>
 
       <div role="note" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">

@@ -51,9 +51,6 @@ export function StoreNameSettingsPage({ embedded = false }: { embedded?: boolean
     <div className={pageClass(embedded, 'max-w-3xl')}>
       <div>
         <SettingsTitle embedded={embedded}>Nama toko</SettingsTitle>
-        <p className="mt-1 text-sm text-slate-600">
-          Ubah nama yang ditampilkan untuk toko ini. Kode toko, mata uang, zona waktu, dan data lainnya tetap sama.
-        </p>
       </div>
 
       {success && <p role="status" className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-900">{success}</p>}
@@ -61,23 +58,38 @@ export function StoreNameSettingsPage({ embedded = false }: { embedded?: boolean
       {!me?.store && <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">Informasi toko aktif tidak tersedia.</p>}
 
       <form onSubmit={submit} className="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
-        <Field label="Nama toko" error={error} hint={`${name.length}/150 karakter`}>
-          <input
-            className={inputCls}
-            value={name}
-            maxLength={150}
-            required
-            disabled={!me?.store || update.isPending}
-            onChange={(event) => {
-              setName(event.target.value);
-              setSuccess(null);
-              update.reset();
-            }}
-            autoComplete="organization"
-          />
-        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <Field label="Nama toko" error={error} hint={`${name.length}/150 karakter`}>
+              <input
+                className={inputCls}
+                value={name}
+                maxLength={150}
+                required
+                disabled={!me?.store || update.isPending}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setSuccess(null);
+                  update.reset();
+                }}
+                autoComplete="organization"
+              />
+            </Field>
+          </div>
+          <Field label="Kode toko">
+            <input className={inputCls} value={me?.store?.code ?? ''} disabled />
+          </Field>
+          <Field label="ID toko">
+            <input className={inputCls} value={me?.store?.id ?? ''} disabled />
+          </Field>
+          <Field label="Mata uang">
+            <input className={inputCls} value={me?.store?.currency ?? ''} disabled />
+          </Field>
+          <Field label="Zona waktu">
+            <input className={inputCls} value={me?.store?.timezone ?? ''} disabled />
+          </Field>
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-          <p className="text-xs text-slate-500">Perubahan nama tercatat dalam riwayat aktivitas.</p>
           <button
             type="submit"
             disabled={!me?.store || !dirty || Boolean(error) || update.isPending}

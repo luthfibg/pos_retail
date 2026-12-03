@@ -87,7 +87,7 @@ class AuthTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('user.username', 'sari')
             ->assertJsonPath('roles.0', 'Kasir')
-            ->assertJsonPath('store.code', 'SMK');
+            ->assertJsonPath('store.code', 'RITEL-001');
 
         $permissions = $response->json('permissions');
         $this->assertContains('sales.create', $permissions);

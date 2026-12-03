@@ -183,9 +183,6 @@ export function ApprovalAuthSettingsPage({ embedded = false }: { embedded?: bool
     <div className={pageClass(embedded, 'max-w-5xl')}>
       <div>
         <SettingsTitle embedded={embedded}>Cara mengonfirmasi persetujuan</SettingsTitle>
-        <p className="mt-1 text-sm text-slate-600">
-          Setiap pengguna yang berhak menyetujui memiliki kunci pribadi sendiri. Pengelola hanya dapat melihat status atau menonaktifkan kunci, bukan melihat atau mengubah kunci milik orang lain.
-        </p>
       </div>
 
       {canManageOwnKey && (

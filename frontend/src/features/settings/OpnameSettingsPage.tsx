@@ -64,9 +64,6 @@ export function OpnameSettingsPage({ embedded = false }: { embedded?: boolean } 
     <div className={pageClass(embedded, 'max-w-2xl')}>
       <div>
         <SettingsTitle embedded>Penghitungan stok</SettingsTitle>
-        <p className="text-sm text-slate-600">
-          Pengaturan ini berlaku untuk semua penghitungan stok. Agar hasil hitung tidak dipengaruhi angka di sistem, sebaiknya sembunyikan jumlah stok.
-        </p>
       </div>
       <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-4 sm:p-5">
         {saved && <p role="status" className="rounded-md bg-emerald-50 p-3 text-sm text-emerald-900">Pengaturan tersimpan dan berlaku untuk semua penghitungan stok.</p>}
