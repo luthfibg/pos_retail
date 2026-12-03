@@ -1,15 +1,20 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ErrorNotice } from '@/components/ui/ErrorNotice';
+import { ApiError } from '@/lib/api/client';
 import { Field, inputCls } from '@/components/ui/Field';
 import { LocalDecimalInput } from '@/components/ui/LocalDecimalInput';
-import { categoryApi, migrationApi, supplierApi } from '@/lib/api/endpoints';
+import { categoryApi, migrationApi, productApi, supplierApi } from '@/lib/api/endpoints';
 import type {
   Category, MigrationProductDraft, MigrationProductDraftCsvProduct, MigrationProductDraftInput, Supplier,
 } from '@/lib/api/types';
 import { formatQty, formatRupiah } from '@/lib/format';
 import { migrationProductDraftCsvHeader, parseMigrationProductDraftCsv } from './parseCsv';
 import { parseStockBarcode } from './parseStockBarcode';
+import {
+  DRAFT_FILTERS, DRAFT_ISSUE_LABEL, SCAN_OUTCOME_LABEL, checkBarcodeDigit, countDrafts, draftIssues, filterDrafts,
+  findDraftByBarcode, pushScanLog, type DraftFilter, type ScanLogEntry, type ScanOutcome,
+} from './scanSession';
 
 type StockFormLine = { qty: string; unitCost: string; expiryDate: string };
 type ProductForm = {
@@ -45,6 +50,15 @@ const emptyForm = (): ProductForm => ({
   draftSupplierIds: [],
   stockLines: [{ qty: '', unitCost: '', expiryDate: '' }],
 });
+
+const SCAN_OUTCOME_STYLE: Record<ScanOutcome, string> = {
+  baru: 'bg-emerald-100 text-emerald-800',
+  dilampirkan: 'bg-emerald-100 text-emerald-800',
+  duplikat: 'bg-orange-100 text-orange-800',
+  master: 'bg-orange-100 text-orange-800',
+  periksa: 'bg-amber-100 text-amber-800',
+  gagal: 'bg-red-100 text-red-800',
+};
 
 function formFromDraft(draft: MigrationProductDraft): ProductForm {
   return {
@@ -114,6 +128,12 @@ export function MigrationProductDrafts({
   const [scanValue, setScanValue] = useState('');
   const [scanError, setScanError] = useState('');
   const [scanNotice, setScanNotice] = useState('');
+  const [scanLog, setScanLog] = useState<ScanLogEntry[]>([]);
+  const [duplicateDraftId, setDuplicateDraftId] = useState<number | null>(null);
+  const [attachId, setAttachId] = useState<number | undefined>();
+  const [checking, setChecking] = useState(false);
+  const [filter, setFilter] = useState<DraftFilter>('all');
+  const scanSeq = useRef(0);
   const csvInputRef = useRef<HTMLInputElement>(null);
   const scanInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -144,9 +164,14 @@ export function MigrationProductDrafts({
       setScanValue('');
       setScanError('');
       setScanNotice('');
+      setDuplicateDraftId(null);
       await refresh();
       requestAnimationFrame(() => scanInputRef.current?.focus());
     },
+  });
+  const attach = useMutation({
+    mutationFn: ({ draft, barcode }: { draft: MigrationProductDraft; barcode: string }) =>
+      migrationApi.saveProductDraft({ ...toInput(formFromDraft(draft)), barcode }, draft.id),
   });
   const previewCsv = useMutation({ mutationFn: migrationApi.previewProductDraftImport });
   const importCsv = useMutation({
@@ -165,7 +190,11 @@ export function MigrationProductDrafts({
   const suppliers = suppliersQuery.data?.data ?? [];
   const editingPostedProduct = drafts.find((draft) => draft.id === editingId)?.product_id !== null
     && drafts.find((draft) => draft.id === editingId) !== undefined;
-  const busy = save.isPending || remove.isPending || previewCsv.isPending || importCsv.isPending;
+  const busy = save.isPending || attach.isPending || remove.isPending || previewCsv.isPending || importCsv.isPending;
+  const counts = countDrafts(drafts);
+  const visibleDrafts = filterDrafts(drafts, filter);
+  const attachTarget = drafts.find((item) => item.id === attachId);
+  const duplicateDraft = drafts.find((item) => item.id === duplicateDraftId);
   const valid = form.name.trim() !== '' && form.unitName.trim() !== ''
     && form.sellPrice !== ''
     && form.stockLines.length > 0
@@ -183,19 +212,100 @@ export function MigrationProductDrafts({
     }));
   }
 
-  function applyScannedBarcode() {
+  function logScan(barcode: string, outcome: ScanOutcome, detail: string) {
+    scanSeq.current += 1;
+    const entry: ScanLogEntry = { id: scanSeq.current, barcode, outcome, detail };
+    setScanLog((current) => pushScanLog(current, entry));
+  }
+
+  function startEdit(draft: MigrationProductDraft) {
+    setEditingId(draft.id);
+    setForm(formFromDraft(draft));
+    setAttachId(undefined);
+    setDuplicateDraftId(null);
+    setScanError('');
+    setScanNotice('');
+  }
+
+  function startAttach(draft: MigrationProductDraft) {
+    setAttachId(draft.id);
+    setDuplicateDraftId(null);
+    setScanError('');
+    setScanNotice('');
+    requestAnimationFrame(() => scanInputRef.current?.focus());
+  }
+
+  async function lookupMasterProduct(barcode: string): Promise<{ name: string | null; failed: boolean }> {
+    try {
+      const product = await productApi.byBarcode(barcode);
+      return { name: product.name, failed: false };
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return { name: null, failed: false };
+      return { name: null, failed: true };
+    }
+  }
+
+  async function applyScannedBarcode() {
     const parsed = parseStockBarcode(scanValue);
     if (!parsed) return;
     if (parsed.kind === 'error') {
       setScanError(parsed.message);
       setScanNotice('');
+      setDuplicateDraftId(null);
+      logScan(scanValue.trim(), 'gagal', parsed.message);
       return;
     }
 
-    const expiryDate = parsed.expiryDate;
+    const { barcode, expiryDate } = parsed;
+    const digitWarning = checkBarcodeDigit(barcode) === 'bad_check_digit'
+      ? ' Digit pengecek tidak cocok; pindai ulang bila barcode terasa salah baca.'
+      : '';
+    setScanValue('');
+    setScanError('');
+    setScanNotice('');
+    setDuplicateDraftId(null);
+
+    const duplicate = findDraftByBarcode(drafts, barcode);
+    if (duplicate && duplicate.id !== editingId) {
+      setDuplicateDraftId(duplicate.id);
+      logScan(barcode, 'duplikat', duplicate.name);
+      requestAnimationFrame(() => scanInputRef.current?.focus());
+      return;
+    }
+
+    setChecking(true);
+    const master = await lookupMasterProduct(barcode);
+    setChecking(false);
+    if (master.name !== null) {
+      setScanError(`Barcode ini sudah dipakai produk master "${master.name}". Tahap ini hanya menerima produk baru.`);
+      logScan(barcode, 'master', master.name);
+      requestAnimationFrame(() => scanInputRef.current?.focus());
+      return;
+    }
+    const masterNote = master.failed
+      ? ' Pemeriksaan master tidak dapat dilakukan; server tetap menolak barcode ganda saat disimpan.'
+      : '';
+
+    if (attachTarget) {
+      try {
+        await attach.mutateAsync({ draft: attachTarget, barcode });
+      } catch (error) {
+        const message = error instanceof ApiError ? error.message : 'Barcode tidak dapat disimpan ke draft.';
+        setScanError(message);
+        logScan(barcode, 'gagal', message);
+        return;
+      }
+      setAttachId(undefined);
+      setScanNotice(`Barcode dilampirkan ke "${attachTarget.name}".${digitWarning}${masterNote}`);
+      logScan(barcode, digitWarning || master.failed ? 'periksa' : 'dilampirkan', attachTarget.name);
+      await refresh();
+      requestAnimationFrame(() => scanInputRef.current?.focus());
+      return;
+    }
+
     setForm((current) => ({
       ...current,
-      barcode: parsed.barcode,
+      barcode,
       trackExpiry: current.trackExpiry || expiryDate !== null,
       stockLines: expiryDate === null
         ? current.stockLines
@@ -203,11 +313,10 @@ export function MigrationProductDrafts({
           ? { ...line, expiryDate }
           : line),
     }));
-    setScanValue('');
-    setScanError('');
-    setScanNotice(expiryDate
+    setScanNotice(`${expiryDate
       ? `Barcode produk dan tanggal kedaluwarsa ${expiryDate} diisi ke lot pertama.`
-      : 'Barcode produk berhasil diisi.');
+      : 'Barcode produk berhasil diisi.'}${digitWarning}${masterNote}`);
+    logScan(barcode, digitWarning || master.failed ? 'periksa' : 'baru', expiryDate ? `kedaluwarsa ${expiryDate}` : '');
     requestAnimationFrame(() => nameInputRef.current?.focus());
   }
 
@@ -320,14 +429,14 @@ export function MigrationProductDrafts({
       {editable && (
         <>
         <div className="grid gap-3 rounded-md bg-slate-50 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-          <Field label="Scan barcode untuk mengisi produk" error={scanError}>
+          <Field label={attachTarget ? 'Pindai barcode untuk draft terpilih' : 'Scan barcode untuk mengisi produk'} error={scanError}>
             <input
               ref={scanInputRef}
               className={inputCls}
               autoFocus={!editingPostedProduct}
               disabled={editingPostedProduct}
               value={scanValue}
-              placeholder="Pindai barcode, lalu tekan Enter"
+              placeholder={attachTarget ? `Pindai barcode untuk "${attachTarget.name}"` : 'Pindai barcode, lalu tekan Enter'}
               onChange={(event) => {
                 setScanValue(event.target.value);
                 setScanError('');
@@ -336,7 +445,7 @@ export function MigrationProductDrafts({
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault();
-                  applyScannedBarcode();
+                  void applyScannedBarcode();
                 }
               }}
             />
@@ -349,8 +458,38 @@ export function MigrationProductDrafts({
           >
             Gunakan barcode
           </button>
+          {attachTarget && (
+            <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-sky-200 bg-sky-50 p-2 text-sm text-sky-800 sm:col-span-2">
+              Mode lengkapi barcode: pindai barcode untuk <strong>{attachTarget.name}</strong>.
+              <button type="button" onClick={() => setAttachId(undefined)} className="underline">Batal</button>
+            </p>
+          )}
+          {checking && <p role="status" className="text-sm text-slate-500 sm:col-span-2">Memeriksa barcode di draft dan master…</p>}
+          {duplicateDraft && (
+            <p role="alert" className="rounded-md border border-orange-200 bg-orange-50 p-2 text-sm text-orange-800 sm:col-span-2">
+              Barcode ini sudah ada di draft <strong>{duplicateDraft.name}</strong>.{' '}
+              <button type="button" disabled={busy} onClick={() => startEdit(duplicateDraft)} className="underline disabled:opacity-50">Ubah draft ini</button>
+            </p>
+          )}
           {scanNotice && <p role="status" className="text-sm text-emerald-700 sm:col-span-2">{scanNotice}</p>}
-          <p className="text-xs text-slate-500 sm:col-span-2">Pemindaian mengisi identitas produk dan tidak mencari barcode di master data.</p>
+          {scanLog.length > 0 && (
+            <div className="sm:col-span-2">
+              <p className="text-xs font-medium text-slate-600">Riwayat pindai sesi ini</p>
+              <ul className="mt-1 divide-y divide-slate-100 rounded border border-slate-200 bg-white text-xs">
+                {scanLog.map((entry) => (
+                  <li key={entry.id} className="flex flex-wrap items-center gap-2 px-2 py-1">
+                    <span className={`rounded px-1.5 py-0.5 font-medium ${SCAN_OUTCOME_STYLE[entry.outcome]}`}>{SCAN_OUTCOME_LABEL[entry.outcome]}</span>
+                    <span className="font-mono">{entry.barcode}</span>
+                    {entry.detail && <span className="text-slate-500">{entry.detail}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="text-xs text-slate-500 sm:col-span-2">
+            Barcode hanya membawa kode produk (dan tanggal kedaluwarsa bila ada di barcode GS1), bukan nama atau harga; nama, harga, dan HPP tetap diisi manual.
+            Setiap pindaian diperiksa terhadap draft dan master agar tidak ganda.
+          </p>
         </div>
         <form onSubmit={submit} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -446,23 +585,62 @@ export function MigrationProductDrafts({
       )}
 
       {drafts.length > 0 && (
-        <div className="overflow-x-auto rounded-md border border-slate-200">
-          <table className="w-full min-w-[36rem] text-left text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-3 py-2">Produk</th><th className="px-3 py-2">Harga jual</th><th className="px-3 py-2">Stok draft</th>{editable && <th className="px-3 py-2" />}</tr></thead>
-            <tbody className="divide-y divide-slate-100">
-              {drafts.map((draft) => (
-                <tr key={draft.id}>
-                  <td className="px-3 py-2"><strong>{draft.name}</strong><span className="block text-xs text-slate-500">{draft.sku ?? 'SKU otomatis'} · {draft.category_id || draft.draft_category_id ? 'berkategori' : 'tanpa kategori'}</span></td>
-                  <td className="px-3 py-2 tabular-nums">{formatRupiah(draft.sell_price)}</td>
-                  <td className="px-3 py-2">{draft.stock_lines.map((line) => `${formatQty(line.qty)} ${draft.unit_name}${line.expiry_date ? ` · ${line.expiry_date}` : ''}`).join(', ')}</td>
-                  {editable && <td className="whitespace-nowrap px-3 py-2 text-right">
-                    <button type="button" disabled={busy} onClick={() => { setEditingId(draft.id); setForm(formFromDraft(draft)); setScanError(''); setScanNotice(''); }} className="mr-3 underline">Ubah</button>
-                    <button type="button" disabled={busy} onClick={() => remove.mutate(draft.id)} className="text-red-700 underline">Hapus</button>
-                  </td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Saring draft produk">
+            {DRAFT_FILTERS.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={filter === item.key}
+                onClick={() => setFilter(item.key)}
+                className={`rounded-full border px-3 py-1 text-xs ${filter === item.key ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
+              >
+                {item.label} ({counts[item.key]})
+              </button>
+            ))}
+          </div>
+          <div className="overflow-x-auto rounded-md border border-slate-200">
+            <table className="w-full min-w-[48rem] text-left text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="px-3 py-2">Produk</th><th className="px-3 py-2">Barcode</th><th className="px-3 py-2">Harga jual</th><th className="px-3 py-2">Stok draft</th><th className="px-3 py-2">Status</th>{editable && <th className="px-3 py-2" />}</tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {visibleDrafts.length === 0 && (
+                  <tr><td colSpan={editable ? 6 : 5} className="px-3 py-6 text-center text-slate-500">Tidak ada draft pada saringan ini.</td></tr>
+                )}
+                {visibleDrafts.map((draft) => {
+                  const issues = draftIssues(draft);
+                  return (
+                    <tr key={draft.id}>
+                      <td className="px-3 py-2"><strong>{draft.name}</strong><span className="block text-xs text-slate-500">{draft.sku ?? 'SKU otomatis'} · {draft.category_id || draft.draft_category_id ? 'berkategori' : 'tanpa kategori'}</span></td>
+                      <td className="px-3 py-2 font-mono text-xs">
+                        {draft.barcode ?? <span className="font-sans text-slate-500">Otomatis</span>}
+                        {editable && draft.barcode === null && draft.product_id === null && (
+                          attachId === draft.id
+                            ? <span className="ml-2 font-sans text-sky-700">Menunggu pindai…</span>
+                            : <button type="button" disabled={busy || editingId !== undefined} onClick={() => startAttach(draft)} className="ml-2 font-sans underline disabled:opacity-50">Pindai</button>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 tabular-nums">{formatRupiah(draft.sell_price)}</td>
+                      <td className="px-3 py-2">{draft.stock_lines.map((line) => `${formatQty(line.qty)} ${draft.unit_name}${line.expiry_date ? ` · ${line.expiry_date}` : ''}`).join(', ')}</td>
+                      <td className="px-3 py-2">
+                        {issues.length === 0
+                          ? <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-medium text-emerald-800">Lengkap</span>
+                          : (
+                            <div className="flex flex-wrap gap-1">
+                              {issues.map((issue) => <span key={issue} className="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">{DRAFT_ISSUE_LABEL[issue]}</span>)}
+                            </div>
+                          )}
+                      </td>
+                      {editable && <td className="whitespace-nowrap px-3 py-2 text-right">
+                        <button type="button" disabled={busy} onClick={() => startEdit(draft)} className="mr-3 underline">Ubah</button>
+                        <button type="button" disabled={busy} onClick={() => remove.mutate(draft.id)} className="text-red-700 underline">Hapus</button>
+                      </td>}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-slate-500">Produk tanpa barcode memakai barcode internal otomatis saat diposting; pindai barcode pabrik pada baris yang kosong bila ada.</p>
         </div>
       )}
       {!draftsQuery.isPending && drafts.length === 0 && <p className="text-sm text-slate-500">Belum ada produk draft.</p>}
